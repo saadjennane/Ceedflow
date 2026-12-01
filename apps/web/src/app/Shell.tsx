@@ -54,7 +54,12 @@ export function Shell() {
     () => (staffRole ? api.get<Task[]>('/api/tasks?open=open') : Promise.resolve([])),
     `tasks:${staffRole ?? 'none'}`,
   );
-  const late = (tasks.data ?? []).filter((t) => isLate(t)).length;
+  /* Les miennes seulement : celles dont je suis owner, ou qu'on m'a confiées. Le
+     retard d'un collègue n'est pas un chiffre rouge sur mon écran. */
+  const myId = me?.record.id ?? '';
+  const late = (tasks.data ?? []).filter(
+    (t) => isLate(t) && (t.owners.some((o) => o.id === myId) || t.delegate?.id === myId),
+  ).length;
   const waiting = stillWaiting(panels.data ?? []);
 
   useEffect(() => {
