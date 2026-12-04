@@ -257,6 +257,12 @@ export const updateBlockInput = z.object({
   config: z.record(z.unknown()).optional(),
 });
 
+/** A brick copied elsewhere and pasted into a phase, at a position or at its end. */
+export const pasteBlockInput = z.object({
+  blockId: z.string().min(1),
+  position: z.number().int().min(0).optional(),
+});
+
 export const moveBlockInput = z.object({
   phaseId: z.string(),
   position: z.number().int().min(0),

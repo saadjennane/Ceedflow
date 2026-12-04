@@ -266,6 +266,12 @@ export interface CopyOptions {
   forTest?: boolean;
   /** Days added to every date, so a copy can run now rather than on last season's calendar. */
   shiftDays?: number;
+  /**
+   * Every date left empty: a copy made for another season or another
+   * programme, whose calendar will not match the original's. Times of day
+   * (a sitting's windows) are kept — only the day goes.
+   */
+  clearDates?: boolean;
 }
 
 const DATE_AT_START = /^(\d{4})-(\d{2})-(\d{2})/;
@@ -284,6 +290,30 @@ function mapStrings(value: unknown, f: (s: string) => string): unknown {
   if (Array.isArray(value)) return value.map((v) => mapStrings(v, f));
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapStrings(v, f)]));
+  }
+  return value;
+}
+
+const WHOLE_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/** A value with its dates taken out: emptied where they stand alone, dropped from lists. */
+function withoutDates(value: unknown): unknown {
+  if (typeof value === 'string') return WHOLE_DATE.test(value) ? null : value;
+  if (Array.isArray(value)) {
+    return value.filter((v) => !(typeof v === 'string' && WHOLE_DATE.test(v))).map(withoutDates);
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutDates(v)]));
+  }
+  return value;
+}
+
+/** Ids in a value that are not to be kept: emptied where they stand alone, dropped from lists. */
+function without(value: unknown, gone: Set<string>): unknown {
+  if (typeof value === 'string') return gone.has(value) ? null : value;
+  if (Array.isArray(value)) return value.filter((v) => !(typeof v === 'string' && gone.has(v))).map((v) => without(v, gone));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, without(v, gone)]));
   }
   return value;
 }
@@ -315,7 +345,49 @@ function freshConfig(type: string, config: Record<string, unknown>, options: Cop
     const audience = (config.audience ?? {}) as Record<string, unknown>;
     out.audience = { ...audience, recordIds: [] };
   }
+  if (options.clearDates) return parseBlockConfig(type as BlockType, withoutDates(out)) as Record<string, unknown>;
   return options.shiftDays ? (mapStrings(out, (v) => shiftDate(v, options.shiftDays!)) as Record<string, unknown>) : out;
+}
+
+/**
+ * A brick's calendar, copied with it: a committee's sittings, a One to One's
+ * days — their windows and rooms, the day itself moved or left empty as asked.
+ */
+async function copyBlockDays(
+  oldId: string,
+  copy: { id: string; type: string },
+  options: CopyOptions,
+): Promise<void> {
+  const conn = await db();
+  const shift = (d: string | null) => (options.clearDates ? null : d && options.shiftDays ? shiftDate(d, options.shiftDays) : d);
+  if (copy.type === 'committee') {
+    const sittings = await all<{ name: string; heldOn: string | null; windows: unknown; minutes: number; location: string; jury: string[]; position: number }>(
+      `select name, held_on::text as "heldOn", windows, minutes_per_startup as minutes, location, jury, position
+         from committee_sessions where block_id = $1 order by position`,
+      [oldId],
+    );
+    for (const s of sittings) {
+      await conn.query(
+        `insert into committee_sessions (id, block_id, name, held_on, windows, minutes_per_startup, location, jury, position)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [newId('ses'), copy.id, s.name, shift(s.heldOn), s.windows, s.minutes, s.location, options.forTest ? [] : s.jury, s.position],
+      );
+    }
+  }
+  if (copy.type === 'one_to_one') {
+    const days = await all<{ name: string; heldOn: string | null; windows: unknown; minutes: number; location: string; interlocutors: string[]; position: number }>(
+      `select name, held_on::text as "heldOn", windows, minutes_per_meeting as minutes, location, interlocutors, position
+         from one_to_one_days where block_id = $1 order by position`,
+      [oldId],
+    );
+    for (const d of days) {
+      await conn.query(
+        `insert into one_to_one_days (id, block_id, name, held_on, windows, minutes_per_meeting, location, interlocutors, position)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [newId('day'), copy.id, d.name, shift(d.heldOn), d.windows, d.minutes, d.location, options.forTest ? [] : d.interlocutors, d.position],
+      );
+    }
+  }
 }
 
 /**
@@ -328,7 +400,7 @@ function freshConfig(type: string, config: Record<string, unknown>, options: Cop
  */
 async function copyStructure(fromEditionId: string, toEditionId: string, options: CopyOptions = {}): Promise<void> {
   const conn = await db();
-  const shift = (d: string | null) => (d && options.shiftDays ? shiftDate(d, options.shiftDays) : d);
+  const shift = (d: string | null) => (options.clearDates ? null : d && options.shiftDays ? shiftDate(d, options.shiftDays) : d);
   const copies = new Map<string, { id: string; type: string; config: Record<string, unknown> }>();
 
   const tracks = await all<Track>(`select ${TRACK_COLS} from tracks where edition_id = $1 order by position`, [
@@ -379,36 +451,7 @@ async function copyStructure(fromEditionId: string, toEditionId: string, options
     }
   }
 
-  for (const [oldId, copy] of copies) {
-    if (copy.type === 'committee') {
-      const sittings = await all<{ name: string; heldOn: string | null; windows: unknown; minutes: number; location: string; jury: string[]; position: number }>(
-        `select name, held_on::text as "heldOn", windows, minutes_per_startup as minutes, location, jury, position
-           from committee_sessions where block_id = $1 order by position`,
-        [oldId],
-      );
-      for (const s of sittings) {
-        await conn.query(
-          `insert into committee_sessions (id, block_id, name, held_on, windows, minutes_per_startup, location, jury, position)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-          [newId('ses'), copy.id, s.name, shift(s.heldOn), s.windows, s.minutes, s.location, options.forTest ? [] : s.jury, s.position],
-        );
-      }
-    }
-    if (copy.type === 'one_to_one') {
-      const days = await all<{ name: string; heldOn: string | null; windows: unknown; minutes: number; location: string; interlocutors: string[]; position: number }>(
-        `select name, held_on::text as "heldOn", windows, minutes_per_meeting as minutes, location, interlocutors, position
-           from one_to_one_days where block_id = $1 order by position`,
-        [oldId],
-      );
-      for (const d of days) {
-        await conn.query(
-          `insert into one_to_one_days (id, block_id, name, held_on, windows, minutes_per_meeting, location, interlocutors, position)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-          [newId('day'), copy.id, d.name, shift(d.heldOn), d.windows, d.minutes, d.location, options.forTest ? [] : d.interlocutors, d.position],
-        );
-      }
-    }
-  }
+  for (const [oldId, copy] of copies) await copyBlockDays(oldId, copy, options);
 
   /* The edition's mentors are real people: a test copy leaves them out. */
   if (!options.forTest) {
@@ -665,6 +708,57 @@ export async function createBlock(phaseId: string, type: BlockType, name?: strin
       position,
     ]);
     const id = await insertBlock(phaseId, type, name?.trim() || defaultBlockName(type), position);
+    const row = (await one<Block>(`select ${BLOCK_COLS} from blocks where id = $1`, [id]))!;
+    return hydrateBlock(row);
+  });
+}
+
+/**
+ * A brick pasted somewhere else in the centre — another phase, another
+ * edition, another programme. Everything that makes it comes along: its form,
+ * its questions and criteria, its letters, its settings, a committee's
+ * sittings and a One to One's days. Not its dates, which belong to the
+ * original's calendar; not anything a startup or a juror did in it.
+ *
+ * A brick that names another (a selection its evaluation) keeps that link
+ * only inside its own edition: elsewhere it would reach back into the
+ * original, so the choice is left for somebody to make again.
+ */
+export async function pasteBlock(sourceId: string, phaseId: string, at?: number): Promise<Block | null> {
+  const conn = await db();
+  const source = await one<Block>(`select ${BLOCK_COLS} from blocks where id = $1`, [sourceId]);
+  if (!source) return null;
+  const editionOf = async (phase: string) =>
+    (await one<{ id: string }>(
+      'select t.edition_id as id from phases p join tracks t on t.id = p.track_id where p.id = $1',
+      [phase],
+    ))?.id ?? null;
+  const fromEdition = await editionOf(source.phaseId);
+  const toEdition = await editionOf(phaseId);
+  if (!toEdition) return null;
+
+  return conn.tx(async () => {
+    let config = freshConfig(source.type, source.config as Record<string, unknown>, { clearDates: true });
+    if (fromEdition !== toEdition) {
+      const elsewhere = await all<{ id: string }>(
+        'select b.id from blocks b join phases p on p.id = b.phase_id join tracks t on t.id = p.track_id where t.edition_id = $1',
+        [fromEdition],
+      );
+      config = parseBlockConfig(source.type, without(config, new Set(elsewhere.map((b) => b.id)))) as Record<string, unknown>;
+    }
+    const siblings = await all<{ id: string }>('select id from blocks where phase_id = $1', [phaseId]);
+    const position = at === undefined ? siblings.length : Math.max(0, Math.min(at, siblings.length));
+    await conn.query('update blocks set position = position + 1 where phase_id = $1 and position >= $2', [phaseId, position]);
+    const id = idOf.block();
+    await conn.query('insert into blocks (id, phase_id, type, name, position, config) values ($1,$2,$3,$4,$5,$6)', [
+      id,
+      phaseId,
+      source.type,
+      source.name,
+      position,
+      config,
+    ]);
+    await copyBlockDays(source.id, { id, type: source.type }, { clearDates: true });
     const row = (await one<Block>(`select ${BLOCK_COLS} from blocks where id = $1`, [id]))!;
     return hydrateBlock(row);
   });

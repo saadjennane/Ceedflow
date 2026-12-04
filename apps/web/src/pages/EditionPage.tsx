@@ -1,7 +1,7 @@
 import { ReportsTab } from './work/ReportsTab';
 import { EDITION_STATUSES, type EditionStatus, type BlockType, type Candidate, type EditionDetail } from '@ceed/shared';
 import { useCallback, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { formatRange } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
@@ -89,6 +89,7 @@ export function EditionPage() {
   const toast = useToast();
 
   const detail = edition.data;
+  const [duplicating, setDuplicating] = useState(false);
   const tracks = detail?.tracks ?? [];
   const track = useMemo(() => tracks.find((t) => t.id === trackId) ?? tracks[0] ?? null, [tracks, trackId]);
 
@@ -155,10 +156,14 @@ export function EditionPage() {
             </>
           )}
         </span>
+        <button className="btn" onClick={() => setDuplicating(true)} title="A new edition with the same workflow and forms, without dates or startups">
+          <Icon name="copy" size={14} /> Duplicate
+        </button>
         <button className="btn" onClick={() => setEditing(true)}>
           <Icon name="edit" size={14} /> Edit
         </button>
       </header>
+      {duplicating && <DuplicateEditionModal edition={detail} onClose={() => setDuplicating(false)} />}
 
       <nav className="tabbar" role="tablist" aria-label="Edition">
         <span className="tab off" title="Not built yet">
@@ -454,6 +459,64 @@ function EditEditionModal({
         <DateField label="Ends on" value={draft.endsOn} onChange={(v) => set({ endsOn: v })} />
       </div>
       <TextField label="City" value={draft.city} onChange={(v) => set({ city: v })} />
+    </Modal>
+  );
+}
+
+/**
+ * Une nouvelle édition du même programme, avec tout le flow de celle-ci :
+ * phases, briques, formulaires, critères, lettres. Ni les dates, à refaire
+ * pour la nouvelle saison, ni les startups, ni ce qui a été décidé.
+ */
+function DuplicateEditionModal({ edition, onClose }: { edition: EditionDetail; onClose: () => void }) {
+  const [name, setName] = useState(`${edition.name} (copy)`);
+  const [startsOn, setStartsOn] = useState<string | null>(null);
+  const [endsOn, setEndsOn] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const navigate = useNavigate();
+  const toast = useToast();
+  const blocks = edition.tracks.reduce((n, t) => n + t.phases.reduce((m, p) => m + p.blocks.length, 0), 0);
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const copy = await api.post<{ id: string }>(`/api/programs/${edition.program.id}/editions`, {
+        name: name.trim(),
+        startsOn,
+        endsOn,
+        city: edition.city,
+        copyFromEditionId: edition.id,
+      });
+      toast(`${name.trim()} created. Set the dates of its phases and blocks.`);
+      onClose();
+      navigate(`/editions/${copy.id}`);
+    } catch (err) {
+      toast((err as Error).message, true);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Duplicate ${edition.name}`}
+      subtitle={`A new edition of ${edition.program.name} with the same workflow: ${blocks} block${blocks === 1 ? '' : 's'}, their forms, criteria and letters. Dates, startups and decisions stay behind.`}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={saving || !name.trim()} onClick={submit}>
+            {saving ? 'Duplicating…' : 'Duplicate'}
+          </button>
+        </>
+      }
+    >
+      <TextField label="Edition name" value={name} onChange={setName} />
+      <div className="grid-2">
+        <DateField label="Starts on" value={startsOn} onChange={setStartsOn} />
+        <DateField label="Ends on" value={endsOn} onChange={setEndsOn} />
+      </div>
     </Modal>
   );
 }

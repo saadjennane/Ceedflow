@@ -267,7 +267,7 @@ export function CreateEditionModal({
         label="Workflow"
         value={source}
         onChange={setSource}
-        help="Copying an edition brings its phases and blocks, never its candidates or decisions."
+        help="Copying an edition brings its phases, blocks and forms, never its dates, candidates or decisions."
         options={[
           { value: 'selection_funnel', label: 'Standard selection funnel' },
           { value: 'blank', label: 'Empty' },

@@ -2,6 +2,7 @@ import {
   createBlockInput,
   createPhaseInput,
   moveBlockInput,
+  pasteBlockInput,
   reorderInput,
   updateBlockInput,
   updatePhaseInput,
@@ -37,6 +38,16 @@ export async function builderRoutes(app: FastifyInstance) {
     const { ids } = parse(reorderInput, req.body);
     await repo.reorderPhases(id, ids);
     reply.code(204);
+  });
+
+  /* Coller une brique copiée ailleurs dans le centre : tout, sauf les dates. */
+  app.post('/api/phases/:id/paste', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const input = parse(pasteBlockInput, req.body);
+    const block = await repo.pasteBlock(input.blockId, id, input.position);
+    if (!block) return notFound(reply, 'Block or phase not found.');
+    reply.code(201);
+    return block;
   });
 
   app.post('/api/blocks', async (req, reply) => {

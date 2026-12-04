@@ -415,6 +415,7 @@ export const FREE_PARAMS: Record<string, string> = {
 const BODY_KINDS: Record<string, OwnedKind> = {
   programId: 'program',
   editionId: 'edition',
+  copyFromEditionId: 'edition',
   trackId: 'track',
   phaseId: 'phase',
   blockId: 'block',

@@ -61,7 +61,8 @@ export async function programRoutes(app: FastifyInstance) {
     if (!(await repo.getProgram(id))) return notFound(reply, 'Programme not found.');
     const input = parse(createEditionInput, req.body);
     reply.code(201);
-    return repo.createEdition(id, input);
+    /* Une copie reprend tout le flow, sauf le calendrier : il est à refaire. */
+    return repo.createEdition(id, input.copyFromEditionId ? { ...input, copy: { clearDates: true } } : input);
   });
 
   app.get('/api/editions/:id', async (req, reply) => {

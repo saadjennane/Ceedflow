@@ -10,6 +10,7 @@ import {
 } from '@ceed/shared';
 import { useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { clearCopiedBlock, copyBlock, useCopiedBlock } from '../../lib/blockClipboard';
 import { formatRange, formatDate } from '../../lib/format';
 import { useAsync } from '../../lib/useAsync';
 import { DateField, TextField } from '../../ui/Field';
@@ -236,6 +237,8 @@ export function BuilderCanvas({
               track={track}
               phase={phase}
               index={index}
+              editionLabel={`${edition.program.name} · ${edition.name}`}
+              onPasted={(id) => setOpenBlockId(id)}
               drop={drop?.phaseId === phase.id ? drop.index : null}
               phaseDrop={phaseDropId === phase.id}
               funnelFor={funnelFor}
@@ -307,6 +310,8 @@ function PhaseSection({
   phase,
   track,
   index,
+  editionLabel,
+  onPasted,
   drop,
   phaseDrop,
   funnelFor,
@@ -324,6 +329,8 @@ function PhaseSection({
   phase: PhaseWithBlocks;
   track: TrackWithPhases;
   index: number;
+  editionLabel: string;
+  onPasted: (blockId: string) => void;
   drop: number | null;
   phaseDrop: boolean;
   funnelFor: (blockId: string) => [number, number] | null;
@@ -342,6 +349,24 @@ function PhaseSection({
   const [confirm, setConfirm] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
+  const copied = useCopiedBlock();
+  const [pasting, setPasting] = useState(false);
+
+  /** Une brique copiée, collée en fin de phase : tout son contenu, sans ses dates. */
+  const paste = async () => {
+    if (!copied) return;
+    setPasting(true);
+    try {
+      const block = await api.post<Block>(`/api/phases/${phase.id}/paste`, { blockId: copied.blockId });
+      onChanged();
+      toast(`${copied.name} pasted. Set its dates.`);
+      onPasted(block.id);
+    } catch (err) {
+      toast((err as Error).message, true);
+    } finally {
+      setPasting(false);
+    }
+  };
 
   const progress = progressOf(phase.startsOn, phase.endsOn);
 
@@ -417,6 +442,10 @@ function PhaseSection({
                   : null
               }
               onOpen={() => onBlockOpen(block.id)}
+              onCopy={() => {
+                copyBlock({ blockId: block.id, name: block.name, type: block.type, from: editionLabel });
+                toast(`${block.name} copied. Paste it in any phase of this centre's editions.`);
+              }}
               onDragStart={() => onDragStartBlock(block.id)}
               onDragEnd={onDragEnd}
               onChanged={onChanged}
@@ -425,6 +454,20 @@ function PhaseSection({
         ))}
         {drop === phase.blocks.length && <div className="drop-line" />}
         {!phase.blocks.length && <div className="phase-empty">Drag blocks from the library into this phase</div>}
+        {copied && (
+          <div className="paste-row">
+            <button className="paste-btn" disabled={pasting} onClick={paste}>
+              <Icon name="copy" size={13} />
+              <span>
+                {pasting ? 'Pasting…' : <>Paste <b>{copied.name}</b></>}
+                <small>{copied.from} · without its dates</small>
+              </span>
+            </button>
+            <button className="btn ghost icon sm" onClick={clearCopiedBlock} aria-label="Clear the copied block" title="Clear">
+              <Icon name="x" size={13} />
+            </button>
+          </div>
+        )}
       </div>
 
       {editing && (
@@ -465,6 +508,7 @@ function BlockRow({
   track,
   funnel,
   onOpen,
+  onCopy,
   onDragStart,
   onDragEnd,
   onChanged,
@@ -474,6 +518,7 @@ function BlockRow({
   track: TrackWithPhases;
   funnel: [number, number] | null;
   onOpen: () => void;
+  onCopy: () => void;
   onDragStart: () => void;
   onDragEnd: () => void;
   onChanged: () => void;
@@ -533,6 +578,17 @@ function BlockRow({
             aria-label="Configure"
           >
             <Icon name="settings" size={13} />
+          </button>
+          <button
+            className="btn ghost icon sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              onCopy();
+            }}
+            aria-label="Copy block"
+            title="Copy — paste it into another phase or edition"
+          >
+            <Icon name="copy" size={13} />
           </button>
           <button
             className="btn ghost icon sm"
