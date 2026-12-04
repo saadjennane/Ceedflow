@@ -195,6 +195,17 @@ function MemberSpaceReady({
   const [folded, setFolded] = useSidebar();
   /* « Ajouter une entreprise », depuis la barre latérale. */
   const [creatingOrg, setCreatingOrg] = useState(false);
+  /* Juste inscrite d'elle-même : un mot d'accueil, et sa première entreprise à créer. */
+  const welcome = !preview && params.get('welcome') === '1';
+  const endWelcome = () =>
+    setParams(
+      (p) => {
+        const q = new URLSearchParams(p);
+        q.delete('welcome');
+        return q;
+      },
+      { replace: true },
+    );
   /* Sur un téléphone, le menu s'ouvre par-dessus la page et se referme en choisissant. */
   const [navOpen, setNavOpen] = useState(false);
   const setTab = (next: MemberTab) => {
@@ -657,6 +668,39 @@ function MemberSpaceReady({
         {tab === 'Notifications' && !preview && <NotificationList />}
       </div>
       </div>
+      {welcome && !creatingOrg && (
+        <Modal
+          title={lang === 'fr' ? `Bienvenue ${name.split(/\s+/)[0] ?? ''}` : `Welcome ${name.split(/\s+/)[0] ?? ''}`}
+          subtitle={
+            lang === 'fr'
+              ? 'Votre compte est prêt. Créez la page de votre entreprise : vous candidaterez en son nom, et votre équipe pourra vous y rejoindre.'
+              : 'Your account is ready. Create your company’s page: you will apply on its behalf, and your team can join you there.'
+          }
+          onClose={endWelcome}
+          footer={
+            <>
+              <button className="btn ghost" onClick={endWelcome}>
+                {lang === 'fr' ? 'Plus tard' : 'Later'}
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  endWelcome();
+                  setCreatingOrg(true);
+                }}
+              >
+                <Icon name="plus" size={14} /> {lang === 'fr' ? 'Créer mon entreprise' : 'Create my company'}
+              </button>
+            </>
+          }
+        >
+          <p className="faint" style={{ margin: 0, fontSize: 13 }}>
+            {lang === 'fr'
+              ? 'Vous pourrez aussi le faire plus tard, depuis « Entreprises » dans le menu. Les programmes ouverts sont dans « Programmes ».'
+              : 'You can also do it later from “Companies” in the menu. Open programmes are under “Programmes”.'}
+          </p>
+        </Modal>
+      )}
       {creatingOrg && (
         <OrgModal
           onClose={() => setCreatingOrg(false)}
