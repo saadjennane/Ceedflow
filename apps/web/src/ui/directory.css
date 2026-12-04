@@ -154,6 +154,12 @@
   padding: 22px 18px 60px;
   width: 100%;
 }
+/* La messagerie prend la largeur, et la hauteur sous l'en-tête. */
+.member-body.wide {
+  max-width: 1180px;
+  padding-bottom: 18px;
+  --msg-h: calc(100vh - var(--member-bar-h) - 44px);
+}
 
 .chip-x {
   border: 0;

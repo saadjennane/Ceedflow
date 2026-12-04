@@ -325,6 +325,8 @@ const OWNERS = {
   orgProduct: `select cm.center_id from org_products x join center_members cm on cm.record_id = x.org_id where x.id = $1`,
   orgFunding: `select cm.center_id from org_fundings x join center_members cm on cm.record_id = x.org_id where x.id = $1`,
   orgProgram: `select cm.center_id from org_programs x join center_members cm on cm.record_id = x.org_id where x.id = $1`,
+  conversation: `select center_id from conversations where id = $1`,
+  message: `select c.center_id from messages m join conversations c on c.id = m.conversation_id where m.id = $1`,
 } as const;
 export type OwnedKind = keyof typeof OWNERS;
 
@@ -379,6 +381,8 @@ export const PARAM_KINDS: { prefix: string; param: string; kind: OwnedKind }[] =
   { prefix: '/api/records/:id/products/', param: 'itemId', kind: 'orgProduct' },
   { prefix: '/api/records/:id/fundings/', param: 'itemId', kind: 'orgFunding' },
   { prefix: '/api/records/:id/programs/', param: 'itemId', kind: 'orgProgram' },
+  { prefix: '/api/messages/conversations/', param: 'id', kind: 'conversation' },
+  { prefix: '/api/messages/messages/', param: 'messageId', kind: 'message' },
 ];
 
 /**

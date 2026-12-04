@@ -24,6 +24,8 @@ import { stillWaiting } from '../../lib/panels';
 import type { ReviewPanel } from './ReviewPage';
 import { Icon } from '../../ui/Icon';
 import { NotificationList, useUnread } from '../../ui/Notifications';
+import { Messenger } from '../../ui/Messenger';
+import { useMessageUnread } from '../../lib/messageUnread';
 import { Modal, useSidebar, useToast } from '../../ui/Overlays';
 import '../../ui/builder.css';
 import '../../ui/directory.css';
@@ -50,10 +52,10 @@ import { ProfileBlocks } from '../../ui/ProfileBlocks';
  * whole product already points at.
  */
 /** The four places a member has. Jury only exists for somebody on a panel. */
-const MEMBER_TABS = ['Home', 'Notifications', 'Profile', 'Organisation', 'Programs', 'Jury', 'Mentoring', 'Settings'] as const;
+const MEMBER_TABS = ['Home', 'Notifications', 'Messages', 'Profile', 'Organisation', 'Programs', 'Jury', 'Mentoring', 'Settings'] as const;
 /** The word each tab wears, in the language the member reads. */
 const TAB_WORD = {
-  Home: 'tab.home', Notifications: 'tab.notifications', Programs: 'tab.programs', Jury: 'tab.jury', Mentoring: 'tab.mentoring', Profile: 'tab.profile',
+  Home: 'tab.home', Notifications: 'tab.notifications', Messages: 'tab.messages', Programs: 'tab.programs', Jury: 'tab.jury', Mentoring: 'tab.mentoring', Profile: 'tab.profile',
   Organisation: 'tab.organisation',
   Settings: 'tab.settings',
 } as const;
@@ -172,6 +174,7 @@ function MemberSpaceReady({
   );
   const meets = (meetings.data?.length ?? 0) > 0;
   const unread = useUnread();
+  const unreadMessages = useMessageUnread('/api/me/messages', !preview);
   /* Settings holds a password and a way out of the account — neither means
      anything about somebody else's page. */
   const tabs = MEMBER_TABS.filter(
@@ -180,6 +183,7 @@ function MemberSpaceReady({
       (t !== 'Mentoring' || meets) &&
       (t !== 'Settings' || !preview) &&
       (t !== 'Notifications' || !preview) &&
+      (t !== 'Messages' || !preview) &&
       (t !== 'Organisation' || (!preview && (me?.organisations.length ?? 0) > 0)),
   );
   /* « Meetings » est devenu « Mentoring » : un ancien lien y mène encore. */
@@ -518,9 +522,17 @@ function MemberSpaceReady({
                 {unread > 0 && <span className="mh-badge">{unread > 99 ? '99+' : unread}</span>}
               </button>
             )}
-            <button className="mh-icon" aria-label={t('bar.messages')} title={t('bar.messages')} disabled>
-              <Icon name="mail" size={18} />
-            </button>
+            {!preview && (
+              <button
+                className={tab === 'Messages' ? 'mh-icon on' : 'mh-icon'}
+                aria-label={`${t('tab.messages')}${unreadMessages ? ` (${unreadMessages})` : ''}`}
+                title={t('tab.messages')}
+                onClick={() => setTab('Messages')}
+              >
+                <Icon name="mail" size={18} />
+                {unreadMessages > 0 && <span className="mh-badge">{unreadMessages > 99 ? '99+' : unreadMessages}</span>}
+              </button>
+            )}
             <ProfileMenu
               name={name}
               email={email}
@@ -567,7 +579,7 @@ function MemberSpaceReady({
         </div>
       )}
 
-      <div className="member-body stack" style={{ gap: 16 }}>
+      <div className={tab === 'Messages' ? 'member-body wide stack' : 'member-body stack'} style={{ gap: 16 }}>
         {tab === 'Profile' && preview && (
           <>
             <section className="card card-pad stack" style={{ gap: 6 }}>
@@ -666,6 +678,7 @@ function MemberSpaceReady({
         )}
         {tab === 'Settings' && !preview && <Settings me={me!} />}
         {tab === 'Notifications' && !preview && <NotificationList />}
+        {tab === 'Messages' && !preview && <Messenger base="/api/me/messages" side="member" lang={lang} />}
       </div>
       </div>
       {welcome && !creatingOrg && (

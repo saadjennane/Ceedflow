@@ -29,6 +29,7 @@ const WORDS = {
   /* ---- the shell ---- */
   'tab.home': { fr: 'Accueil', en: 'Home' },
   'tab.notifications': { fr: 'Notifications', en: 'Notifications' },
+  'tab.messages': { fr: 'Messages', en: 'Messages' },
   'tab.meetings': { fr: 'Rendez-vous', en: 'Meetings' },
   'tab.mentoring': { fr: 'Mentoring', en: 'Mentoring' },
   'tab.organisation': { fr: 'Organisations', en: 'Organisations' },
@@ -39,7 +40,6 @@ const WORDS = {
   'bar.signOut': { fr: 'Se déconnecter', en: 'Sign out' },
   'bar.workspace': { fr: 'Espace CEED', en: 'CEED workspace' },
   'bar.lang': { fr: 'Langue', en: 'Language' },
-  'bar.messages': { fr: 'Messages — bientôt', en: 'Messages — coming soon' },
   'bar.profile': { fr: 'Mon profil', en: 'My profile' },
   'bar.account': { fr: 'Paramètres du compte', en: 'Account settings' },
   'bar.menu': { fr: 'Menu', en: 'Menu' },

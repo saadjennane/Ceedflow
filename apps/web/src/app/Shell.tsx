@@ -6,6 +6,7 @@ import { prefetchDirectory } from '../lib/directoryCache';
 import { enterCenter, useNetwork, type NetworkMe } from '../lib/network';
 import { PopCard } from '../ui/PopCard';
 import { useUnread } from '../ui/Notifications';
+import { useMessageUnread } from '../lib/messageUnread';
 import { api } from '../lib/api';
 import { stillWaiting } from '../lib/panels';
 import { useAsync } from '../lib/useAsync';
@@ -34,6 +35,7 @@ export function Shell() {
   const [folded, setFolded] = useSidebar();
   const network = useNetwork();
   const unread = useUnread();
+  const unreadMessages = useMessageUnread('/api/messages');
   const where = useLocation();
   const atGlobal = where.pathname.startsWith('/network');
   const { me, loading } = useAccount();
@@ -124,6 +126,13 @@ export function Shell() {
           <Icon name="bell" />
           <span className="nav-label">Notifications</span>
           {unread > 0 && <span className="nav-count">{unread}</span>}
+        </NavLink>
+
+        {/* L'équipe entre elle, les startups, les cohortes. */}
+        <NavLink to="/messages" className={link} title="Messages">
+          <Icon name="mail" />
+          <span className="nav-label">Messages</span>
+          {unreadMessages > 0 && <span className="nav-count">{unreadMessages}</span>}
         </NavLink>
 
         <div className="eyebrow nav-group">Community</div>

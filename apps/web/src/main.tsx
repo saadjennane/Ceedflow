@@ -16,6 +16,7 @@ const MeetingResultPage = lazy(() => import('./pages/meetings/MeetingResultPage'
 const FundingPage = lazy(() => import('./pages/funding/FundingPage').then((m) => ({ default: m.FundingPage })));
 const FundingAnalysisPage = lazy(() => import('./pages/funding/FundingAnalysisPage').then((m) => ({ default: m.FundingAnalysisPage })));
 const FunderPage = lazy(() => import('./pages/funding/FunderPage').then((m) => ({ default: m.FunderPage })));
+const MessagesPage = lazy(() => import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })));
 const EditionPage = lazy(() => import('./pages/EditionPage').then((m) => ({ default: m.EditionPage })));
 const AuthPage = lazy(() => import('./pages/member/AuthPage').then((m) => ({ default: m.AuthPage })));
 const AsStartupPage = lazy(() => import('./pages/member/AsStartupPage').then((m) => ({ default: m.AsStartupPage })));
@@ -69,6 +70,7 @@ const router = createBrowserRouter([
       { path: 'network', element: <NetworkPage /> },
       { path: 'offers', element: <OffersPage /> },
       { path: 'notifications', element: <NotificationsPage /> },
+      { path: 'messages', element: <MessagesPage /> },
       { path: 'knowledge', element: <KnowledgePage /> },
       { path: 'knowledge/:entryId', element: <KnowledgeEntryPage /> },
       { path: 'tasks/meetings/:meetingId', element: <MeetingResultPage /> },
