@@ -25,6 +25,7 @@ import type { ReviewPanel } from './ReviewPage';
 import { Icon } from '../../ui/Icon';
 import { NotificationList, useUnread } from '../../ui/Notifications';
 import { Messenger } from '../../ui/Messenger';
+import { MessageEmailSetting } from '../../ui/MessageEmailSetting';
 import { useMessageUnread } from '../../lib/messageUnread';
 import { Modal, useSidebar, useToast } from '../../ui/Overlays';
 import '../../ui/builder.css';
@@ -914,6 +915,7 @@ function ChoosePassword({ me, onDone }: { me: Me; onDone: () => void }) {
  * here would be offering a door that does not open.
  */
 function Settings({ me }: { me: Me }) {
+  const { lang } = useLang();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -945,6 +947,7 @@ function Settings({ me }: { me: Me }) {
 
   return (
     <>
+      <MessageEmailSetting lang={lang} />
       <section className="card card-pad stack" style={{ gap: 12 }}>
         <h2 style={{ fontSize: 16 }}>Password</h2>
         <Text label="Current password" type="password" value={current} error={errors.currentPassword} onChange={setCurrent} />

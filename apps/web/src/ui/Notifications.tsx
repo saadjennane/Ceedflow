@@ -70,6 +70,7 @@ const ICON_OF = (kind: string): string => {
   if (kind.startsWith('offer')) return 'send';
   if (kind.startsWith('committee') || kind === 'jury_sitting' || kind === 'review') return 'gavel';
   if (kind === 'kpi') return 'grid';
+  if (kind === 'message') return 'mail';
   if (kind.startsWith('org')) return 'users';
   return 'bell';
 };

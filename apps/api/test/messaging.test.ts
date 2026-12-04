@@ -12,6 +12,7 @@ import { CENTER_HEADER } from '../src/routes/guard.js';
 import { memberMessageRoutes, messageRoutes } from '../src/routes/messages.js';
 import { SESSION_COOKIE, createAccount, createSession, setStaffRole } from '../src/services/auth.js';
 import { DEFAULT_CENTER, createCenter, inCenter, joinCenter } from '../src/services/centers.js';
+import { sendUnreadEmails } from '../src/services/messaging.js';
 import { closeDb, skipWithoutServer } from './helpers.js';
 
 type Who = { record: string; cookie: string };
@@ -171,6 +172,50 @@ describe('messaging', { skip: skipWithoutServer }, () => {
     assert.deepEqual([hidden.body, hidden.hidden], ['', true]);
 
     assert.equal((await call(p.yassine!, 'DELETE', `/api/me/messages/messages/${m.id}`)).statusCode, 204);
+  });
+
+  it('tells people once per conversation, then by email if it stays unread', async () => {
+    const conv = (await call(p.kenza!, 'POST', '/api/messages/conversations', { kind: 'direct', withId: p.omar!.record })).json() as { id: string };
+    await call(p.kenza!, 'POST', `/api/messages/conversations/${conv.id}/messages`, { body: 'Premier' });
+    await call(p.kenza!, 'POST', `/api/messages/conversations/${conv.id}/messages`, { body: 'Second' });
+    const notes = await all<{ title: string; body: string; href: string; readAt: string | null }>(
+      `select title, body, href, read_at as "readAt" from notifications where record_id = $1 and dedupe_key = $2`,
+      [p.omar!.record, `msg:${conv.id}`],
+    );
+    assert.equal(notes.length, 1, 'one notification for the conversation');
+    assert.equal(notes[0]!.title, `2 new messages from kenza ${mark}`);
+    assert.equal(notes[0]!.body, 'kenza : Second');
+    assert.equal(notes[0]!.href, `/messages?c=${conv.id}`);
+
+    /* Trente minutes plus tard (ici : tout de suite), un mail — un seul. */
+    await sendUnreadEmails(0);
+    await sendUnreadEmails(0);
+    const mails = await all<{ subject: string }>(`select subject from outbox where to_email = $1 and kind = 'message_unread' and subject like '2 new%'`, [`omar.${mark}@example.test`]);
+    assert.equal(mails.length, 1);
+
+    /* Lire la conversation, c'est lire la notification. */
+    await call(p.omar!, 'GET', `/api/messages/conversations/${conv.id}`);
+    await call(p.omar!, 'POST', `/api/messages/conversations/${conv.id}/read`);
+    const after = await all<{ readAt: string | null }>(`select read_at as "readAt" from notifications where record_id = $1 and kind = 'message' and title like '2 new%'`, [p.omar!.record]);
+    assert.ok(after.every((n) => n.readAt));
+
+    /* Une startup qui a coupé les mails n'en reçoit pas ; sa notification, si. */
+    await all(
+      `insert into account_prefs (account_id, key, value) select id, 'message-emails', 'false'::jsonb from accounts where record_id = $1`,
+      [p.salma!.record],
+    );
+    const list = (await call(p.salma!, 'GET', '/api/me/messages/conversations')).json() as { id: string; kind: string; centerId: string }[];
+    const support = list.find((c) => c.kind === 'support' && c.centerId === DEFAULT_CENTER)!;
+    await call(p.kenza!, 'POST', `/api/messages/conversations/${support.id}/messages`, { body: 'Vos livrables sont validés' });
+    const salmaNote = await all<{ title: string; href: string }>(`select title, href from notifications where record_id = $1 and dedupe_key = $2`, [p.salma!.record, `msg:${support.id}`]);
+    assert.match(salmaNote[0]?.title ?? '', new RegExp(`^\\d nouveaux? messages? de kenza ${mark}$`));
+    assert.equal(salmaNote[0]?.href, `/me?tab=Messages&c=${support.id}`);
+    const mailsTo = async () => (await all(`select 1 from outbox where to_email = $1 and kind = 'message_unread'`, [`salma.${mark}@example.test`])).length;
+    const before = await mailsTo();
+    await all(`update notifications set created_at = now() - interval '1 hour' where record_id = $1 and dedupe_key = $2`, [p.salma!.record, `msg:${support.id}`]);
+    await all(`update conversation_members set emailed_at = null where record_id = $1 and conversation_id = $2`, [p.salma!.record, support.id]);
+    await sendUnreadEmails(30);
+    assert.equal(await mailsTo(), before, 'no email to somebody who turned them off');
   });
 
   it('keeps a finished programme’s channel readable, not writable', async () => {

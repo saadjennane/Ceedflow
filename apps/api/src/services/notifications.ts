@@ -66,7 +66,7 @@ export async function notify(input: NotifyInput): Promise<number> {
 /* ------------------------------------------------------------------ */
 
 /** Ce qui ne devient pas une notification : l'accès au compte, et les essais. */
-const SILENT = new Set(['password_reset', 'account_invite', 'account_known', 'team_invite', 'test_access']);
+const SILENT = new Set(['password_reset', 'account_invite', 'account_known', 'team_invite', 'test_access', 'message_unread']);
 
 /**
  * Une lettre à quelqu'un qui peut se connecter laisse la même chose dans

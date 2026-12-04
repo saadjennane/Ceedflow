@@ -23,6 +23,7 @@ import { staffRoutes } from './routes/staff.js';
 import { taskRoutes } from './routes/tasks.js';
 import { oneToOnePublicRoutes, oneToOneRoutes } from './routes/oneToOne.js';
 import { reportingRoutes } from './routes/reporting.js';
+import { sendUnreadEmails } from './services/messaging.js';
 import { memberMessageRoutes, messageRoutes } from './routes/messages.js';
 import { networkRoutes } from './routes/network.js';
 import { bootstrapAdmin } from './services/bootstrap.js';
@@ -187,6 +188,20 @@ console.log(`api ready on http://${host === '0.0.0.0' ? 'localhost' : host}:${po
   };
   setInterval(() => void tick(), EVERY).unref();
   void tick();
+}
+
+/* Les messages restés sans lecture : un mail, trente minutes après. */
+{
+  const EVERY = 5 * 60_000;
+  const tick = async () => {
+    try {
+      const sent = await sendUnreadEmails();
+      if (sent) app.log.info({ sent }, 'unread messages');
+    } catch (err) {
+      app.log.error(err, 'unread messages');
+    }
+  };
+  setInterval(() => void tick(), EVERY).unref();
 }
 
 /*

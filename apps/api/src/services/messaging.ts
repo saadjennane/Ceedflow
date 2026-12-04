@@ -16,6 +16,10 @@
 import { newId } from '@ceed/shared';
 import { all, one } from '../db/client.js';
 import { HttpError } from '../routes/util.js';
+import { inCenter } from './centers.js';
+import { post } from './mail.js';
+import { notify } from './notifications.js';
+import { publicOrigin } from './platform.js';
 
 export type ConversationKind = 'team' | 'support' | 'cohort' | 'direct';
 export type Side = { side: 'staff'; centerId: string } | { side: 'member' };
@@ -464,6 +468,14 @@ export async function postMessage(id: string, body: string, who: Who, side: Side
   const text = body.trim();
   if (!text) throw new HttpError(422, 'Write something.', { body: 'Write something.' });
   if (text.length > 5000) throw new HttpError(422, 'At most 5,000 characters.', { body: 'At most 5,000 characters.' });
+  /* Ceux qui le recevront ont leur ligne avant le message : il sera leur premier non lu. */
+  const targets = await targetsOf(c, who);
+  for (const r of targets) {
+    await all(
+      `insert into conversation_members (conversation_id, record_id, last_read_at) values ($1,$2,now()) on conflict do nothing`,
+      [c.id, r],
+    );
+  }
   const mid = newId('msg');
   await all(
     `insert into messages (id, conversation_id, author_id, author_name, author_org, body) values ($1,$2,$3,$4,$5,$6)`,
@@ -472,6 +484,7 @@ export async function postMessage(id: string, body: string, who: Who, side: Side
   await all(`update conversations set last_message_at = now() where id = $1`, [c.id]);
   /* Écrire, c'est avoir lu jusque-là. */
   await markRead(c.id, who, side);
+  await announce(c, who, side, text, targets);
   const row = (await one<MessageRow>(`select ${MSG_COLS} from messages where id = $1`, [mid]))!;
   return shape(row, who, side.side === 'staff');
 }
@@ -483,6 +496,151 @@ export async function markRead(id: string, who: Who, side: Side): Promise<void> 
      on conflict (conversation_id, record_id) do update set last_read_at = now()`,
     [c.id, who.recordId],
   );
+  /* Lue ici, elle l'est aussi dans le centre de notifications ; la suivante en ouvrira une neuve. */
+  await all(
+    `update notifications set read_at = coalesce(read_at, now()), dedupe_key = null where record_id = $1 and dedupe_key = $2`,
+    [who.recordId, keyOf(c.id)],
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Telling people                                                       */
+/* ------------------------------------------------------------------ */
+
+const keyOf = (conversationId: string) => `msg:${conversationId}`;
+
+/** Les gens d'une entreprise qui peuvent se connecter. */
+const orgPeopleWithAccounts = async (orgId: string) =>
+  (
+    await all<{ id: string }>(
+      `select distinct a.person_id as id from affiliations a join accounts ac on ac.record_id = a.person_id and ac.disabled_at is null
+        where a.org_id = $1`,
+      [orgId],
+    )
+  ).map((r) => r.id);
+
+/**
+ * Qui un message doit prévenir : l'autre côté.
+ *   - à deux, en groupe : les autres membres ;
+ *   - entreprise ↔ CEED : si l'entreprise écrit, l'équipe du centre (admins et
+ *     éditeurs) et ses associés ; si l'équipe écrit, les gens de l'entreprise ;
+ *   - cohorte : les autres membres de la cohorte — pas l'équipe, qui y passe
+ *     quand elle veut.
+ */
+async function targetsOf(c: ConversationRow, who: Who): Promise<string[]> {
+  let ids: string[] = [];
+  if (c.kind === 'team' || c.kind === 'direct') {
+    ids = (await all<{ id: string }>('select record_id as id from conversation_members where conversation_id = $1', [c.id])).map((r) => r.id);
+  } else if (c.kind === 'support') {
+    const people = await orgPeopleWithAccounts(c.orgId!);
+    if (await isStaffOf(who.recordId, c.centerId)) ids = people;
+    else {
+      const team = await all<{ id: string }>(
+        `select a.record_id as id from center_staff cs join accounts a on a.id = cs.account_id
+          where cs.center_id = $1 and cs.role in ('admin', 'editor') and a.disabled_at is null`,
+        [c.centerId],
+      );
+      ids = [...team.map((r) => r.id), ...people];
+    }
+  } else {
+    const people = await cohortPeople(c.editionId!);
+    const withAccounts = await all<{ id: string }>(
+      `select record_id as id from accounts where record_id = any($1::text[]) and disabled_at is null`,
+      [people.map((p) => p.recordId)],
+    );
+    ids = withAccounts.map((r) => r.id);
+  }
+  return [...new Set(ids)].filter((id) => id !== who.recordId);
+}
+
+/**
+ * Une notification par conversation, pas une par message : tant qu'elle n'est
+ * pas lue, la même ligne se met à jour — le compte, le dernier mot.
+ */
+async function announce(c: ConversationRow, who: Who, side: Side, text: string, targets: string[]): Promise<void> {
+  try {
+    const key = keyOf(c.id);
+    const voice = await voiceOf(c, who, side);
+    const from = side.side === 'staff' ? who.name : voice || who.name;
+    for (const r of targets) {
+      const staff = await isStaffOf(r, c.centerId);
+      const unread = await one<{ n: number }>(
+        `select count(*)::int as n from messages m join conversation_members cm on cm.conversation_id = m.conversation_id and cm.record_id = $2
+          where m.conversation_id = $1 and m.deleted_at is null and m.hidden_at is null and (m.author_id is null or m.author_id <> $2)
+            and (cm.last_read_at is null or m.created_at > cm.last_read_at)`,
+        [c.id, r],
+      );
+      const n = Math.max(1, unread?.n ?? 1);
+      const place = c.kind === 'cohort' ? ` · ${(await summarise(c, { recordId: r, name: '' }, staff ? { side: 'staff', centerId: c.centerId } : { side: 'member' })).title}` : '';
+      const title = staff
+        ? `${n} new message${n > 1 ? 's' : ''} from ${from}${place}`
+        : `${n} nouveau${n > 1 ? 'x' : ''} message${n > 1 ? 's' : ''} de ${from}${place}`;
+      const body = `${who.name.split(' ')[0]} : ${text.slice(0, 200)}`;
+      const href = staff ? `/messages?c=${c.id}` : `/me?tab=Messages&c=${c.id}`;
+      const updated = await all<{ id: string }>(
+        `update notifications set title = $3, body = $4, actor_name = $5 where record_id = $1 and dedupe_key = $2 and read_at is null returning id`,
+        [r, key, title, body, who.name],
+      );
+      if (updated.length) continue;
+      /* Une notification lue ailleurs (dans le centre de notifications) libère sa clé. */
+      await all(`update notifications set dedupe_key = null where record_id = $1 and dedupe_key = $2`, [r, key]);
+      await notify({ recordIds: [r], kind: 'message', title, body, href, actorName: who.name, centerId: c.centerId, dedupeKey: key });
+    }
+  } catch {
+    /* Prévenir est une suite du message, pas le message. */
+  }
+}
+
+/** Le réglage « me prévenir par mail des messages non lus », oui par défaut. */
+async function wantsEmails(recordId: string): Promise<boolean> {
+  const row = await one<{ value: unknown }>(
+    `select p.value from account_prefs p join accounts a on a.id = p.account_id where a.record_id = $1 and p.key = 'message-emails'`,
+    [recordId],
+  );
+  return row?.value !== false;
+}
+
+/**
+ * Le mail des messages non lus : une conversation restée sans lecture trente
+ * minutes après sa première notification, au plus un mail par conversation et
+ * par jour, jamais à qui l'a coupé dans ses réglages.
+ */
+export async function sendUnreadEmails(minutes = 30): Promise<number> {
+  const due = await all<{ notificationId: string; recordId: string; conversationId: string; title: string; body: string; href: string; email: string; name: string; centerId: string }>(
+    `select n.id as "notificationId", n.record_id as "recordId", cm.conversation_id as "conversationId", n.title, n.body, n.href,
+            a.email, r.name, c.center_id as "centerId"
+       from notifications n
+       join accounts a on a.record_id = n.record_id and a.disabled_at is null
+       join records r on r.id = n.record_id
+       join conversation_members cm on cm.record_id = n.record_id and n.dedupe_key = 'msg:' || cm.conversation_id
+       join conversations c on c.id = cm.conversation_id
+      where n.kind = 'message' and n.read_at is null
+        and n.created_at <= now() - make_interval(mins => $1)
+        and (cm.emailed_at is null or (cm.emailed_at < now() - interval '1 day' and cm.emailed_at < n.created_at))`,
+    [minutes],
+  );
+  const origin = await publicOrigin();
+  let sent = 0;
+  for (const d of due) {
+    await all('update conversation_members set emailed_at = now() where conversation_id = $1 and record_id = $2', [d.conversationId, d.recordId]);
+    if (!(await wantsEmails(d.recordId))) continue;
+    const staff = await isStaffOf(d.recordId, d.centerId);
+    const link = `${origin}${d.href}`;
+    const first = d.name.split(/\s+/)[0] ?? '';
+    /* Signé par le centre de la conversation. */
+    await inCenter(d.centerId, () => post({
+      kind: 'message_unread',
+      to: d.email,
+      toName: d.name,
+      recordId: d.recordId,
+      subject: d.title,
+      body: staff
+        ? [`Hello ${first},`, '', `${d.title}, still unread:`, '', `“${d.body}”`, '', `Read and answer: ${link}`, '', 'You can turn these emails off in your account settings.'].join('\n')
+        : [`Bonjour ${first},`, '', `${d.title}, pas encore lus :`, '', `« ${d.body} »`, '', `Lire et répondre : ${link}`, '', 'Vous pouvez couper ces mails dans les paramètres de votre compte.'].join('\n'),
+    }));
+    sent++;
+  }
+  return sent;
 }
 
 async function ownMessage(messageId: string, who: Who, side: Side): Promise<MessageRow> {

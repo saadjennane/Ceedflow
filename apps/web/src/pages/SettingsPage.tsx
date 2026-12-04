@@ -28,6 +28,7 @@ import { SheetSettings } from './SheetSettings';
 import { KnowledgeSettings } from './knowledge/KnowledgeSettings';
 import { CenterSettings } from './CenterSettings';
 import { AwaySetting } from './AwaySetting';
+import { MessageEmailSetting } from '../ui/MessageEmailSetting';
 import { Icon } from '../ui/Icon';
 import { Modal, useToast } from '../ui/Overlays';
 import '../ui/builder.css';
@@ -447,6 +448,7 @@ export function SettingsPage() {
           </p>
         </section>
         {me?.account.staffRole && <AwaySetting />}
+        <MessageEmailSetting />
           </>
         )}
 
