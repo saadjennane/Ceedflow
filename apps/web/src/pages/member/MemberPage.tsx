@@ -14,7 +14,7 @@ import {
   type OrgProfile,
   type Task,
   type MemberHomeData } from '@ceed/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
 import { useAccount } from '../../lib/account';
@@ -31,7 +31,7 @@ import { initials } from '../directory/DirectoryPage';
 import { OwedItems, type Owed } from './OwedItems';
 import { type AgendaEntry } from './Agenda';
 import { ProgramJourney, type Journey } from './ProgramJourney';
-import { ProgramsSection } from './ProgramsSection';
+import { ProgramsSection, STATUS_FR } from './ProgramsSection';
 import { MemberHome, listsOf, type CandidacyState } from './MemberHome';
 import { LangProvider, useLang } from '../../lib/lang';
 import { TeamModal } from './TeamPanel';
@@ -193,6 +193,8 @@ function MemberSpaceReady({
     (programs.data?.length ?? 0) > 0 ? 'Home' : isJuror ? 'Jury' : meets ? 'Mentoring' : 'Profile';
   const tab: MemberTab = asked && tabs.includes(asked) ? asked : landing;
   const [folded, setFolded] = useSidebar();
+  /* « Ajouter une entreprise », depuis la barre latérale. */
+  const [creatingOrg, setCreatingOrg] = useState(false);
   /* Sur un téléphone, le menu s'ouvre par-dessus la page et se referme en choisissant. */
   const [navOpen, setNavOpen] = useState(false);
   const setTab = (next: MemberTab) => {
@@ -292,11 +294,7 @@ function MemberSpaceReady({
   };
   const email = preview ? (preview.who?.email ?? '') : me!.account.email;
 
-  const ICON: Record<MemberTab, string> = {
-    Home: 'home', Notifications: 'bell', Profile: 'users', Organisation: 'layers', Programs: 'layers', Jury: 'gavel', Mentoring: 'compass', Settings: 'settings',
-  };
   const waitingJury = stillWaiting(panels.data ?? []);
-  const main = tabs.filter((t) => t !== 'Settings');
   /* Ses organisations : une seule a son nom dans le menu ; plusieurs, une entrée et chacune dessous. */
   const orgs = me?.organisations ?? [];
   const currentOrg = params.get('org') ?? orgs[0]?.record.id ?? '';
@@ -315,6 +313,23 @@ function MemberSpaceReady({
       {r.logoUploadId ? <img src={`/api/uploads/${r.logoUploadId}`} alt="" /> : r.name.slice(0, 1).toUpperCase()}
     </span>
   );
+
+  /* Ses programmes : ceux où l'une de ses entreprises a candidaté ou participe. */
+  const myPrograms = (programs.data ?? []).filter((p) => p.mine.length > 0);
+  const openCalls = (programs.data ?? []).filter((p) => p.applications === 'live' && p.applyUrl && p.mine.length === 0).length;
+  const statusWord = (s?: string) => (s ? (lang === 'fr' ? (STATUS_FR[s] ?? s) : s) : '');
+  const juryLabel = (() => {
+    const names = [...new Set((panels.data ?? []).map((x) => x.programName))];
+    return names.length === 1 ? `${t('tab.jury')} · ${names[0]}` : t('tab.jury');
+  })();
+  const openOrg = orgs.find((o) => o.record.id === currentOrg);
+  const openProgram = openEdition ? (programs.data ?? []).find((p) => p.editionId === openEdition) : undefined;
+  const sectionTitle =
+    tab === 'Organisation' && openOrg
+      ? [t('nav.companies'), openOrg.record.name]
+      : tab === 'Programs' && openProgram
+        ? [t('tab.programs'), `${openProgram.programName} · ${openProgram.editionName}`]
+        : [t(TAB_WORD[tab])];
 
   return (
     <div className={`shell member-layout${folded ? ' folded' : ''}${navOpen ? ' nav-open' : ''}`}>
@@ -336,112 +351,190 @@ function MemberSpaceReady({
         >
           <Icon name={folded ? 'chevronRight' : 'chevronLeft'} size={13} />
         </button>
-        {main.map((name) =>
-          name === 'Organisation' ? (
-            orgs.length === 1 ? (
+
+        <button
+          className={tab === 'Home' ? 'nav-item on' : 'nav-item'}
+          aria-current={tab === 'Home' ? 'page' : undefined}
+          title={t('tab.home')}
+          onClick={() => setTab('Home')}
+        >
+          <Icon name="home" />
+          <span className="nav-label">{t('tab.home')}</span>
+          {(home.data?.actions.length ?? 0) > 0 && <span className="nav-count">{home.data!.actions.length}</span>}
+        </button>
+
+        {/* Ses entreprises, chacune par son nom ; l'en-tête mène à la première. */}
+        {!preview && (
+          <>
+            <button
+              className={tab === 'Organisation' && !orgs.length ? 'nav-item on' : 'nav-item'}
+              title={t('nav.companies')}
+              onClick={() => (orgs.length ? setOrg(currentOrg) : setCreatingOrg(true))}
+            >
+              <Icon name="layers" />
+              <span className="nav-label">{t('nav.companies')}</span>
+            </button>
+            {orgs.map((l) => (
               <button
-                key={name}
-                className={tab === 'Organisation' ? 'nav-item on' : 'nav-item'}
-                title={orgs[0]!.record.name}
-                onClick={() => setOrg(orgs[0]!.record.id)}
+                key={l.record.id}
+                className={tab === 'Organisation' && currentOrg === l.record.id ? 'nav-item sub on' : 'nav-item sub'}
+                aria-current={tab === 'Organisation' && currentOrg === l.record.id ? 'page' : undefined}
+                title={l.record.name}
+                onClick={() => setOrg(l.record.id)}
               >
-                {orgMark(orgs[0]!.record)}
-                <span className="nav-label">{orgs[0]!.record.name}</span>
+                {orgMark(l.record)}
+                <span className="nav-label">{l.record.name}</span>
               </button>
-            ) : (
-              <div key={name} className="stack" style={{ gap: 2 }}>
+            ))}
+            <button className="nav-item sub nav-add" title={t('nav.addCompany')} onClick={() => setCreatingOrg(true)}>
+              <Icon name="plus" size={14} />
+              <span className="nav-label">{t('nav.addCompany')}</span>
+            </button>
+          </>
+        )}
+
+        <button
+          className={tab === 'Programs' && !openEdition ? 'nav-item on' : 'nav-item'}
+          aria-current={tab === 'Programs' && !openEdition ? 'page' : undefined}
+          title={t('tab.programs')}
+          onClick={() => setEdition('')}
+        >
+          <Icon name="grid" />
+          <span className="nav-label">{t('tab.programs')}</span>
+          {openCalls > 0 && (
+            <span className="nav-count ok">
+              {openCalls} {t('nav.open')}
+            </span>
+          )}
+        </button>
+
+        {(myPrograms.length > 0 || isJuror || meets) && (
+          <>
+            <div className="nav-sep" role="separator" />
+            <div className="nav-section">{t('nav.myPrograms')}</div>
+            {myPrograms.map((p) => {
+              const pending = pendingByEdition.get(p.editionId) ?? 0;
+              const on = tab === 'Programs' && openEdition === p.editionId;
+              return (
                 <button
-                  className={tab === 'Organisation' ? 'nav-item on' : 'nav-item'}
-                  title={t(TAB_WORD.Organisation)}
-                  onClick={() => setOrg(currentOrg)}
+                  key={p.editionId}
+                  className={on ? 'nav-item on' : 'nav-item'}
+                  aria-current={on ? 'page' : undefined}
+                  title={`${p.programName} · ${p.editionName}`}
+                  onClick={() => setEdition(p.editionId)}
                 >
-                  <Icon name="layers" />
-                  <span className="nav-label">{t(TAB_WORD.Organisation)}</span>
-                  <span className="nav-count">{orgs.length}</span>
+                  <span className="nav-dot" style={{ background: p.colour ?? 'var(--blue)' }} />
+                  <span className="nav-label">
+                    {p.programName} · {p.editionName}
+                  </span>
+                  {pending > 0 ? (
+                    <span className="nav-count">{pending}</span>
+                  ) : (
+                    <span className="nav-state">{statusWord(p.mine[0]?.status)}</span>
+                  )}
                 </button>
-                {orgs.map((l) => (
-                  <button
-                    key={l.record.id}
-                    className={tab === 'Organisation' && currentOrg === l.record.id ? 'nav-item sub on' : 'nav-item sub'}
-                    title={l.record.name}
-                    onClick={() => setOrg(l.record.id)}
-                  >
-                    {orgMark(l.record)}
-                    <span className="nav-label">{l.record.name}</span>
-                  </button>
-                ))}
-              </div>
-            )
-          ) : (
-          <button
-            key={name}
-            className={name === tab ? 'nav-item on' : 'nav-item'}
-            aria-current={name === tab ? 'page' : undefined}
-            title={t(TAB_WORD[name])}
-            onClick={() => setTab(name)}
-          >
-            <Icon name={ICON[name]} />
-            <span className="nav-label">{t(TAB_WORD[name])}</span>
-            {name === 'Jury' && waitingJury > 0 && <span className="nav-count warn">{waitingJury}</span>}
-            {name === 'Notifications' && unread > 0 && <span className="nav-count">{unread}</span>}
-            {name === 'Home' && (home.data?.actions.length ?? 0) > 0 && (
-              <span className="nav-count">{home.data!.actions.length}</span>
+              );
+            })}
+            {isJuror && (
+              <button
+                className={tab === 'Jury' ? 'nav-item on' : 'nav-item'}
+                aria-current={tab === 'Jury' ? 'page' : undefined}
+                title={juryLabel}
+                onClick={() => setTab('Jury')}
+              >
+                <Icon name="gavel" />
+                <span className="nav-label">{juryLabel}</span>
+                {waitingJury > 0 && <span className="nav-count warn">{waitingJury}</span>}
+              </button>
             )}
-          </button>
-          ),
+            {meets && (
+              <button
+                className={tab === 'Mentoring' ? 'nav-item on' : 'nav-item'}
+                aria-current={tab === 'Mentoring' ? 'page' : undefined}
+                title={t('tab.mentoring')}
+                onClick={() => setTab('Mentoring')}
+              >
+                <Icon name="compass" />
+                <span className="nav-label">{t('tab.mentoring')}</span>
+              </button>
+            )}
+          </>
         )}
 
         <div className="sidebar-foot stack" style={{ gap: 6 }}>
-          <div className="who row" style={{ gap: 8 }}>
-            <span className="rec-mark">{initials(name)}</span>
-            <span className="who-text" style={{ minWidth: 0 }}>
-              <strong style={{ fontSize: 12.5, display: 'block' }}>{name}</strong>
-              <span className="faint" style={{ fontSize: 11.5, overflowWrap: 'anywhere' }}>{email}</span>
-            </span>
-          </div>
           {/* Deux langues, offertes depuis la page : CEED écrit en français à
               des fondateurs marocains, et un jury ne l'est pas toujours. */}
           <div className="seg" role="group" aria-label={t('bar.lang')}>
             <button className={lang === 'fr' ? 'on' : ''} onClick={() => setLang('fr')}>FR</button>
             <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
           </div>
-          {tabs.includes('Settings') && (
-            <button className={tab === 'Settings' ? 'nav-item on' : 'nav-item'} title={t(TAB_WORD.Settings)} onClick={() => setTab('Settings')}>
-              <Icon name="settings" />
-              <span className="nav-label">{t(TAB_WORD.Settings)}</span>
-            </button>
-          )}
-          {!preview && me!.account.staffRole && (
-            <Link className="nav-item" to="/" title={t('bar.workspace')}>
-              <Icon name="grid" />
-              <span className="nav-label">{t('bar.workspace')}</span>
-            </Link>
-          )}
-          {!preview && (
-            <button
-              className="nav-item"
-              title={t('bar.signOut')}
-              onClick={async () => {
-                await api.post('/api/auth/logout');
-                navigate('/login');
-              }}
-            >
-              <Icon name="arrowRight" />
-              <span className="nav-label">{t('bar.signOut')}</span>
-            </button>
-          )}
         </div>
       </nav>
       {navOpen && <div className="member-scrim" onClick={() => setNavOpen(false)} />}
 
       <div className="member-main">
-        {/* Sur un téléphone : le titre de la section, et le menu derrière un bouton. */}
-        <div className="member-top">
-          <button className="btn ghost icon sm" aria-label="Menu" onClick={() => setNavOpen(true)}>
+        {/* L'en-tête : où l'on est, et à droite les notifications, les messages et soi. */}
+        <header className="member-head">
+          <button className="btn ghost icon sm member-burger" aria-label={t('bar.menu')} onClick={() => setNavOpen(true)}>
             <Icon name="list" size={16} />
           </button>
-          <strong style={{ fontSize: 14 }}>{t(TAB_WORD[tab])}</strong>
-        </div>
+          <nav className="member-crumbs" aria-label={lang === 'fr' ? 'Où vous êtes' : 'Where you are'}>
+            {sectionTitle.map((part, i) =>
+              i < sectionTitle.length - 1 ? (
+                <span key={i} className="row" style={{ gap: 6 }}>
+                  <button
+                    className="linkish"
+                    onClick={() => (tab === 'Programs' ? setEdition('') : orgs.length > 1 ? setOrg(currentOrg) : setTab('Home'))}
+                  >
+                    {part}
+                  </button>
+                  <Icon name="chevronRight" size={12} />
+                </span>
+              ) : (
+                <strong key={i}>{part}</strong>
+              ),
+            )}
+          </nav>
+          <div className="member-head-tools">
+            {!preview && (
+              <button
+                className={tab === 'Notifications' ? 'mh-icon on' : 'mh-icon'}
+                aria-label={`${t('tab.notifications')}${unread ? ` (${unread})` : ''}`}
+                title={t('tab.notifications')}
+                onClick={() => setTab('Notifications')}
+              >
+                <Icon name="bell" size={18} />
+                {unread > 0 && <span className="mh-badge">{unread > 99 ? '99+' : unread}</span>}
+              </button>
+            )}
+            <button className="mh-icon" aria-label={t('bar.messages')} title={t('bar.messages')} disabled>
+              <Icon name="mail" size={18} />
+            </button>
+            <ProfileMenu
+              name={name}
+              email={email}
+              open={tab === 'Profile' || tab === 'Settings'}
+              items={[
+                { label: t('bar.profile'), icon: 'users', onClick: () => setTab('Profile') },
+                ...(!preview ? [{ label: t('bar.account'), icon: 'settings', onClick: () => setTab('Settings') }] : []),
+                ...(!preview && me!.account.staffRole ? [{ label: t('bar.workspace'), icon: 'grid', onClick: () => navigate('/') }] : []),
+                ...(!preview
+                  ? [
+                      {
+                        label: t('bar.signOut'),
+                        icon: 'arrowRight',
+                        danger: true,
+                        onClick: async () => {
+                          await api.post('/api/auth/logout');
+                          navigate('/login');
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </div>
+        </header>
 
       {preview && (
         <div className="callout" style={{ margin: '10px 14px 0' }}>
@@ -564,6 +657,85 @@ function MemberSpaceReady({
         {tab === 'Notifications' && !preview && <NotificationList />}
       </div>
       </div>
+      {creatingOrg && (
+        <OrgModal
+          onClose={() => setCreatingOrg(false)}
+          onSaved={async (created) => {
+            setCreatingOrg(false);
+            await reload();
+            if (created) setOrg(created.id);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Soi, en haut à droite : un avatar qui ouvre son profil, ses réglages, la
+ * sortie. Se referme en cliquant ailleurs ou avec Échap.
+ */
+function ProfileMenu({
+  name,
+  email,
+  open: current,
+  items,
+}: {
+  name: string;
+  email: string;
+  open: boolean;
+  items: { label: string; icon: string; danger?: boolean; onClick: () => void }[];
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  return (
+    <div className="mh-profile" ref={ref}>
+      <button
+        className={current || open ? 'mh-avatar on' : 'mh-avatar'}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={name}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="mh-initials" style={{ background: colourOf(name) }}>{initials(name)}</span>
+        <Icon name={open ? 'chevronUp' : 'chevronDown'} size={13} />
+      </button>
+      {open && (
+        <div className="mh-menu" role="menu">
+          <div className="mh-who">
+            <span className="mh-initials" style={{ background: colourOf(name) }}>{initials(name)}</span>
+            <span style={{ minWidth: 0 }}>
+              <strong>{name}</strong>
+              <span>{email}</span>
+            </span>
+          </div>
+          {items.map((it) => (
+            <button
+              key={it.label}
+              role="menuitem"
+              className={it.danger ? 'mh-item danger' : 'mh-item'}
+              onClick={() => {
+                setOpen(false);
+                it.onClick();
+              }}
+            >
+              <Icon name={it.icon} size={15} />
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -39,6 +39,14 @@ const WORDS = {
   'bar.signOut': { fr: 'Se déconnecter', en: 'Sign out' },
   'bar.workspace': { fr: 'Espace CEED', en: 'CEED workspace' },
   'bar.lang': { fr: 'Langue', en: 'Language' },
+  'bar.messages': { fr: 'Messages — bientôt', en: 'Messages — coming soon' },
+  'bar.profile': { fr: 'Mon profil', en: 'My profile' },
+  'bar.account': { fr: 'Paramètres du compte', en: 'Account settings' },
+  'bar.menu': { fr: 'Menu', en: 'Menu' },
+  'nav.companies': { fr: 'Entreprises', en: 'Companies' },
+  'nav.addCompany': { fr: 'Ajouter une entreprise', en: 'Add a company' },
+  'nav.myPrograms': { fr: 'Mes programmes', en: 'My programmes' },
+  'nav.open': { fr: 'ouverts', en: 'open' },
 
   /* ---- the home ---- */
   'home.todo': { fr: 'À faire', en: 'To do' },

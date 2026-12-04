@@ -14,7 +14,7 @@ import { type MyProgram } from './MemberPage';
 
 type Side = 'all' | 'mine' | 'open';
 
-const STATUS_FR: Record<string, string> = {
+export const STATUS_FR: Record<string, string> = {
   Applied: 'Candidature déposée',
   'In review': 'En cours d’examen',
   Shortlisted: 'Présélectionnée',
