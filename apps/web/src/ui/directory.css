@@ -1189,11 +1189,27 @@ button.prof-bar:hover { border-color: var(--line-strong); background: var(--wash
   flex: none;
   margin: 0 4px;
 }
+.member-side .nav-label {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.member-side .nav-head {
+  cursor: default;
+}
+.member-side .nav-head:hover {
+  background: none;
+}
 .member-side .nav-state {
   margin-left: auto;
+  flex: none;
+  max-width: 45%;
   font-size: 10.5px;
   color: var(--ink-3);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .member-side .nav-add {
   color: var(--ink-3);

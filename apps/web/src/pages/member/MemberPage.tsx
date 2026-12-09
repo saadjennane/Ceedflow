@@ -185,7 +185,7 @@ function MemberSpaceReady({
       (t !== 'Settings' || !preview) &&
       (t !== 'Notifications' || !preview) &&
       (t !== 'Messages' || !preview) &&
-      (t !== 'Organisation' || (!preview && (me?.organisations.length ?? 0) > 0)),
+      (t !== 'Organisation' || (preview ? Boolean(preview.orgName) : (me?.organisations.length ?? 0) > 0)),
   );
   /* « Meetings » est devenu « Mentoring » : un ancien lien y mène encore. */
   const askedRaw = params.get('tab');
@@ -341,8 +341,8 @@ function MemberSpaceReady({
   const openOrg = orgs.find((o) => o.record.id === currentOrg);
   const openProgram = openEdition ? (programs.data ?? []).find((p) => p.editionId === openEdition) : undefined;
   const sectionTitle =
-    tab === 'Organisation' && openOrg
-      ? [t('nav.companies'), openOrg.record.name]
+    tab === 'Organisation' && (openOrg || preview)
+      ? [t('nav.companies'), openOrg?.record.name ?? preview?.orgName ?? '']
       : tab === 'Programs' && openProgram
         ? [t('tab.programs'), `${openProgram.programName} · ${openProgram.editionName}`]
         : [t(TAB_WORD[tab])];
@@ -379,6 +379,24 @@ function MemberSpaceReady({
           {(home.data?.actions.length ?? 0) > 0 && <span className="nav-count">{home.data!.actions.length}</span>}
         </button>
 
+        {/* En aperçu : l'entreprise qu'on regarde, sa fiche telle qu'elle la lit. */}
+        {preview && preview.orgName && (
+          <>
+            <div className="nav-item nav-head" title={t('nav.companies')}>
+              <Icon name="layers" />
+              <span className="nav-label">{t('nav.companies')}</span>
+            </div>
+            <button
+              className={tab === 'Organisation' ? 'nav-item sub on' : 'nav-item sub'}
+              aria-current={tab === 'Organisation' ? 'page' : undefined}
+              title={preview.orgName}
+              onClick={() => setTab('Organisation')}
+            >
+              <span className="sc-mini" style={{ background: colourOf(preview.orgName) }}>{preview.orgName.slice(0, 1).toUpperCase()}</span>
+              <span className="nav-label">{preview.orgName}</span>
+            </button>
+          </>
+        )}
         {/* Ses entreprises, chacune par son nom ; l'en-tête mène à la première. */}
         {!preview && (
           <>
@@ -440,9 +458,7 @@ function MemberSpaceReady({
                   onClick={() => setEdition(p.editionId)}
                 >
                   <span className="nav-dot" style={{ background: p.colour ?? 'var(--blue)' }} />
-                  <span className="nav-label">
-                    {p.programName} · {p.editionName}
-                  </span>
+                  <span className="nav-label">{programLabel(p)}</span>
                   {pending > 0 ? (
                     <span className="nav-count">{pending}</span>
                   ) : (
@@ -674,7 +690,28 @@ function MemberSpaceReady({
         {tab === 'Mentoring' && (
           <Meetings meetings={meetings.data ?? []} />
         )}
-        {tab === 'Organisation' && me && (
+        {tab === 'Organisation' && preview && (
+          <section className="card card-pad stack" style={{ gap: 12 }}>
+            <div className="row" style={{ gap: 12 }}>
+              <span className="sc-mini" style={{ background: colourOf(preview.orgName), width: 44, height: 44, fontSize: 18 }}>
+                {preview.orgName.slice(0, 1).toUpperCase()}
+              </span>
+              <div>
+                <h2 style={{ fontSize: 18, margin: 0 }}>{preview.orgName}</h2>
+                <p className="faint" style={{ margin: '2px 0 0', fontSize: 12.5 }}>{t('prof.why')}</p>
+              </div>
+            </div>
+            {preview.profile ? (
+              <>
+                <ProfileBar profile={preview.profile} />
+                <ProfileFacts profile={preview.profile} name={preview.orgName} />
+              </>
+            ) : (
+              <p className="faint" style={{ margin: 0 }}>—</p>
+            )}
+          </section>
+        )}
+        {tab === 'Organisation' && me && !preview && (
           <OrgShowcase me={me} orgId={currentOrg} programs={programs.data ?? []} onPick={setOrg} onChanged={reload} />
         )}
         {tab === 'Settings' && !preview && <Settings me={me!} />}
@@ -733,6 +770,17 @@ function MemberSpaceReady({
  * Soi, en haut à droite : un avatar qui ouvre son profil, ses réglages, la
  * sortie. Se referme en cliquant ailleurs ou avec Échap.
  */
+/**
+ * Le nom d'un programme dans le menu : « The Builders · cohorte 1 » plutôt que
+ * « The Builders · The Builders cohorte 1 » quand l'édition répète le programme.
+ */
+function programLabel(p: MyProgram): string {
+  const edition = p.editionName.trim();
+  const program = p.programName.trim();
+  const rest = edition.toLowerCase().startsWith(program.toLowerCase()) ? edition.slice(program.length).replace(/^[\s·:–-]+/, '') : edition;
+  return rest ? `${program} · ${rest}` : program;
+}
+
 function ProfileMenu({
   name,
   email,
