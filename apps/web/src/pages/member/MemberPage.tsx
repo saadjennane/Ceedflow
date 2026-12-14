@@ -13,7 +13,8 @@ import {
   type Me,
   type OrgProfile,
   type Task,
-  type MemberHomeData } from '@ceed/shared';
+  type MemberHomeData,
+  type ExpertDirectory } from '@ceed/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
@@ -34,6 +35,7 @@ import { initials } from '../directory/DirectoryPage';
 import { OwedItems, type Owed } from './OwedItems';
 import { type AgendaEntry } from './Agenda';
 import { ProgramJourney, type Journey } from './ProgramJourney';
+import { ExpertsDirectoryView } from './ExpertsDirectory';
 import { ProgramsSection, STATUS_FR } from './ProgramsSection';
 import { MemberHome, listsOf, type CandidacyState } from './MemberHome';
 import { LangProvider, useLang } from '../../lib/lang';
@@ -53,10 +55,10 @@ import { ProfileBlocks } from '../../ui/ProfileBlocks';
  * whole product already points at.
  */
 /** The four places a member has. Jury only exists for somebody on a panel. */
-const MEMBER_TABS = ['Home', 'Notifications', 'Messages', 'Profile', 'Organisation', 'Programs', 'Jury', 'Mentoring', 'Settings'] as const;
+const MEMBER_TABS = ['Home', 'Notifications', 'Messages', 'Profile', 'Organisation', 'Programs', 'Jury', 'Mentoring', 'Experts', 'Settings'] as const;
 /** The word each tab wears, in the language the member reads. */
 const TAB_WORD = {
-  Home: 'tab.home', Notifications: 'tab.notifications', Messages: 'tab.messages', Programs: 'tab.programs', Jury: 'tab.jury', Mentoring: 'tab.mentoring', Profile: 'tab.profile',
+  Home: 'tab.home', Notifications: 'tab.notifications', Messages: 'tab.messages', Programs: 'tab.programs', Jury: 'tab.jury', Mentoring: 'tab.mentoring', Experts: 'tab.experts', Profile: 'tab.profile',
   Organisation: 'tab.organisation',
   Settings: 'tab.settings',
 } as const;
@@ -174,6 +176,12 @@ function MemberSpaceReady({
     preview ? 'preview-meetings' : 'my-meetings',
   );
   const meets = (meetings.data?.length ?? 0) > 0;
+  /* Les annuaires d'experts ouverts à ses cohortes : l'onglet n'existe que s'il y en a. */
+  const experts = useAsync<ExpertDirectory[]>(
+    async () => (preview ? [] : api.get<ExpertDirectory[]>('/api/me/experts')),
+    preview ? 'preview-experts' : 'my-experts',
+  );
+  const hasExperts = (experts.data?.length ?? 0) > 0;
   const unread = useUnread();
   const unreadMessages = useMessageUnread('/api/me/messages', !preview);
   /* Settings holds a password and a way out of the account — neither means
@@ -182,6 +190,7 @@ function MemberSpaceReady({
     (t) =>
       (t !== 'Jury' || isJuror) &&
       (t !== 'Mentoring' || meets) &&
+      (t !== 'Experts' || hasExperts) &&
       (t !== 'Settings' || !preview) &&
       (t !== 'Notifications' || !preview) &&
       (t !== 'Messages' || !preview) &&
@@ -442,7 +451,7 @@ function MemberSpaceReady({
           )}
         </button>
 
-        {(myPrograms.length > 0 || isJuror || meets) && (
+        {(myPrograms.length > 0 || isJuror || meets || hasExperts) && (
           <>
             <div className="nav-sep" role="separator" />
             <div className="nav-section">{t('nav.myPrograms')}</div>
@@ -488,6 +497,17 @@ function MemberSpaceReady({
               >
                 <Icon name="compass" />
                 <span className="nav-label">{t('tab.mentoring')}</span>
+              </button>
+            )}
+            {hasExperts && (
+              <button
+                className={tab === 'Experts' ? 'nav-item on' : 'nav-item'}
+                aria-current={tab === 'Experts' ? 'page' : undefined}
+                title={t('tab.experts')}
+                onClick={() => setTab('Experts')}
+              >
+                <Icon name="star" />
+                <span className="nav-label">{t('tab.experts')}</span>
               </button>
             )}
           </>
@@ -687,6 +707,7 @@ function MemberSpaceReady({
             />
           ))}
         {tab === 'Jury' && <Jury panels={panels.data ?? []} />}
+        {tab === 'Experts' && <ExpertsDirectoryView directories={experts.data ?? []} />}
         {tab === 'Mentoring' && (
           <Meetings meetings={meetings.data ?? []} />
         )}

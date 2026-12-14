@@ -15,6 +15,7 @@
  */
 import { newId } from '@ceed/shared';
 import { all, one } from '../db/client.js';
+import { expertLink } from './experts.js';
 import { HttpError } from '../routes/util.js';
 import { inCenter } from './centers.js';
 import { post } from './mail.js';
@@ -274,8 +275,11 @@ async function directCenter(otherId: string, who: Who, side: Side): Promise<stri
   const mine = await cohortsOf(who.recordId);
   const theirs = new Set((await cohortsOf(otherId)).map((x) => x.editionId));
   const shared = mine.find((x) => theirs.has(x.editionId));
-  if (!shared) throw new HttpError(403, 'You can write directly to people of your cohort.');
-  return shared.centerId;
+  if (shared) return shared.centerId;
+  /* Un expert de l'annuaire ouvert à sa cohorte — et l'expert, pour répondre. */
+  const viaExperts = await expertLink(who.recordId, otherId);
+  if (viaExperts) return viaExperts;
+  throw new HttpError(403, 'You can write directly to people of your cohort.');
 }
 
 /* ------------------------------------------------------------------ */

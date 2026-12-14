@@ -39,8 +39,11 @@ export function QuestionsEditor({
   profileLink = false,
   columnToggle = false,
   kpiPeriodSaid,
+  types = FIELD_TYPES,
 }: {
   value: Questions;
+  /** The kinds of question offered — a public form open to anybody takes no file. */
+  types?: readonly FieldType[];
   onChange: (partial: Partial<Questions>) => void;
   /** Beside the title — the application puts its preview there. */
   toolbar?: ReactNode;
@@ -189,7 +192,7 @@ export function QuestionsEditor({
           </button>
         )}
         {!paged && profileLink && <SheetSourceMenu sources={sources} onPick={(src) => addLinked(src, '')} />}
-        {!paged && <AddFieldMenu onPick={(type) => addField(type, '')} />}
+        {!paged && <AddFieldMenu types={types} onPick={(type) => addField(type, '')} />}
       </div>
 
       {!value.fields.length && !paged && (
@@ -215,7 +218,7 @@ export function QuestionsEditor({
                 />
                 <span className="badge num">{fields.length}</span>
                 {profileLink && <SheetSourceMenu sources={sources} onPick={(src) => addLinked(src, page.id)} compact />}
-                <AddFieldMenu onPick={(type) => addField(type, page.id)} compact />
+                <AddFieldMenu types={types} onPick={(type) => addField(type, page.id)} compact />
                 <button
                   className="btn ghost icon sm"
                   onClick={() => setConfirmPage(page)}
@@ -332,7 +335,7 @@ export function QuestionsEditor({
                         label="Answer type"
                         value={field.type}
                         onChange={(v) => setField(field.id, { type: v as FieldType })}
-                        options={FIELD_TYPES.map((t) => ({ value: t, label: FIELD_TYPE_LABEL[t] }))}
+                        options={types.map((t) => ({ value: t, label: FIELD_TYPE_LABEL[t] }))}
                       />
                       )}
                       {paged && value.pages.length > 1 && (
@@ -398,7 +401,7 @@ export function QuestionsEditor({
   );
 }
 
-function AddFieldMenu({ onPick, compact }: { onPick: (type: FieldType) => void; compact?: boolean }) {
+function AddFieldMenu({ onPick, compact, types = FIELD_TYPES }: { onPick: (type: FieldType) => void; compact?: boolean; types?: readonly FieldType[] }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="menu-anchor">
@@ -409,7 +412,7 @@ function AddFieldMenu({ onPick, compact }: { onPick: (type: FieldType) => void; 
         <>
           <div className="menu-catch" onClick={() => setOpen(false)} />
           <div className="menu" style={{ width: 210 }}>
-            {FIELD_TYPES.map((type) => (
+            {types.map((type) => (
               <button
                 key={type}
                 onClick={() => {

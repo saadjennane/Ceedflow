@@ -25,6 +25,7 @@ import { oneToOnePublicRoutes, oneToOneRoutes } from './routes/oneToOne.js';
 import { reportingRoutes } from './routes/reporting.js';
 import { sendUnreadEmails } from './services/messaging.js';
 import { memberMessageRoutes, messageRoutes } from './routes/messages.js';
+import { expertPublicRoutes, expertRoutes, memberExpertRoutes } from './routes/experts.js';
 import { networkRoutes } from './routes/network.js';
 import { bootstrapAdmin } from './services/bootstrap.js';
 import { noteOrigin } from './services/platform.js';
@@ -111,6 +112,9 @@ await app.register(fundingRoutes);
 await app.register(networkRoutes);
 await app.register(messageRoutes);
 await app.register(memberMessageRoutes);
+await app.register(expertRoutes);
+await app.register(expertPublicRoutes);
+await app.register(memberExpertRoutes);
 
 /* A deployment that owns the schema step sets SKIP_MIGRATE and runs
    `npm run migrate` before starting anything, so the schema settles once while

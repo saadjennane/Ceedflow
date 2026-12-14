@@ -143,6 +143,10 @@ export function Shell() {
           <Icon name="users" />
           <span className="nav-label">Individuals</span>
         </NavLink>
+        <NavLink to="/experts" className={link} title="Experts">
+          <Icon name="star" />
+          <span className="nav-label">Experts</span>
+        </NavLink>
         {COMMUNITY_LATER.map((item) => (
           <Soon key={item.label} {...item} />
         ))}

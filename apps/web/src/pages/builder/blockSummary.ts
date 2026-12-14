@@ -16,6 +16,7 @@ import type {
   CommitteeConfig,
   EvaluationConfig,
   OneToOneConfig,
+  ExpertsConfig,
   SelectionConfig,
   SourcingConfig,
 } from '@ceed/shared';
@@ -51,6 +52,8 @@ function unsetChip(block: Block): { label: string; tone: 'ok' | 'info' | 'warn' 
       return { label: (block.config as CommitteeConfig).format === 'event' ? 'No sitting — skipped' : 'No panel — skipped', tone: '' };
     case 'deliverable':
       return { label: 'Nothing asked yet', tone: '' };
+    case 'experts':
+      return { label: 'Pick an expert', tone: '' };
     case 'one_to_one':
       return {
         label: (block.config as OneToOneConfig).interlocutors.length ? 'Add a report question' : 'Name an interlocutor',
@@ -203,6 +206,15 @@ export function blockLine(block: Block, track?: TrackWithPhases): BlockLine {
           plural(c.interlocutors.length, 'interlocutor'),
           sharedReport(c) ? 'one shared document' : plural(reportForm(c).fields.length, 'question'),
         ].join(' · '),
+        date: c.opensAt ?? null,
+        progress: null,
+        chips,
+      };
+    }
+    case 'experts': {
+      const c = block.config as ExpertsConfig;
+      return {
+        description: c.mode === 'all' ? 'Directory · every expert of the network' : `Directory · ${plural(c.expertIds.length, 'expert')}`,
         date: c.opensAt ?? null,
         progress: null,
         chips,

@@ -1,4 +1,5 @@
 import { AddedFacts } from '../../ui/SheetExtras';
+import { ExpertMark } from '../experts/ExpertMark';
 import { KpiPanel } from '../../ui/KpiPanel';
 import {
   LEGAL_FORMS,
@@ -106,6 +107,7 @@ export function RecordPage() {
           {record.name} {record.testOwner && <span className="badge warn">TEST</span>}
         </h1>
         <div className="spacer" />
+        {!isOrg && <ExpertMark recordId={record.id} canWrite />}
         <button className="btn" onClick={() => setEditing(true)}>
           <Icon name="edit" size={14} /> Edit
         </button>

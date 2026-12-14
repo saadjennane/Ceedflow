@@ -34,12 +34,15 @@ const NetworkPage = lazy(() => import('./pages/network/NetworkPage').then((m) =>
 const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const OffersPage = lazy(() => import('./pages/network/OffersPage').then((m) => ({ default: m.OffersPage })));
+const ExpertsPage = lazy(() => import('./pages/experts/ExpertsPage').then((m) => ({ default: m.ExpertsPage })));
+const ExpertJoinPage = lazy(() => import('./pages/ExpertJoinPage').then((m) => ({ default: m.ExpertJoinPage })));
 const TasksPage = lazy(() => import('./pages/TasksPage').then((m) => ({ default: m.TasksPage })));
 
 
 const router = createBrowserRouter([
   { path: '/apply/:token', element: <ApplyPage /> },
   { path: '/book/:token', element: <BookingPage /> },
+  { path: '/experts/join/:token', element: <ExpertJoinPage /> },
   { path: '/meet/:token', element: <MeetPage /> },
   /* Ce qu'une startup verra sur ses liens, pour CEED — avant même qu'elle soit invitée. */
   { path: '/preview/meet/:blockId/:candidateId', element: <MeetPage /> },
@@ -64,6 +67,7 @@ const router = createBrowserRouter([
       { path: 'editions/:editionId', element: <EditionPage /> },
       { path: 'organisations', element: <DirectoryPage kind="org" /> },
       { path: 'individuals', element: <DirectoryPage kind="person" /> },
+      { path: 'experts', element: <ExpertsPage /> },
       { path: 'directory/:recordId', element: <RecordPage /> },
       { path: 'tasks', element: <TasksPage /> },
       { path: 'settings', element: <SettingsPage /> },

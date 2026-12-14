@@ -2,8 +2,9 @@ import { type Me } from '@ceed/shared';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
-import { LangProvider, useLang } from '../../lib/lang';
+import { LangProvider } from '../../lib/lang';
 import { Icon } from '../../ui/Icon';
+import { LangSwitch, useSay } from '../../ui/Say';
 import '../../ui/builder.css';
 
 /**
@@ -17,23 +18,6 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     <LangProvider>
       <Door mode={mode} />
     </LangProvider>
-  );
-}
-
-/** Une phrase dans la langue choisie. */
-function useSay() {
-  const { lang } = useLang();
-  return (fr: string, en: string) => (lang === 'fr' ? fr : en);
-}
-
-/** FR / EN, en haut de la carte. */
-function LangSwitch() {
-  const { lang, setLang } = useLang();
-  return (
-    <div className="seg" role="group" aria-label="Langue / Language" style={{ alignSelf: 'flex-end', marginBottom: -6 }}>
-      <button className={lang === 'fr' ? 'on' : ''} onClick={() => setLang('fr')}>FR</button>
-      <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
-    </div>
   );
 }
 

@@ -1,0 +1,304 @@
+/* Le réseau des experts : l'annuaire de l'équipe, le formulaire public, l'annuaire des startups. */
+
+.xp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+.xp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.xp-card-main {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.xp-card-main b {
+  display: block;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xp-card-main .muted {
+  display: block;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xp-card-main:hover b {
+  color: var(--blue);
+}
+.xp-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.xp-card-foot .btn {
+  flex: none;
+}
+.xp-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: var(--blue-press, var(--blue));
+  font-weight: 700;
+  object-fit: cover;
+}
+.xp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.xp-chip {
+  font-size: 11.5px;
+  line-height: 1.3;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--wash);
+  color: var(--ink-2);
+}
+.xp-chip.new {
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+.xp-chip.more {
+  background: none;
+  color: var(--ink-3);
+}
+
+/* Choisir des compétences. */
+.xp-skillpick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.xp-skillopt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--surface);
+}
+.xp-skillopt > span:first-of-type {
+  flex: 1;
+}
+.xp-skillopt.on {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+.xp-skillopt input {
+  accent-color: var(--blue);
+}
+
+/* La liste des compétences du centre. */
+.xp-skilllist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.xp-skillrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.xp-skillrow:last-child {
+  border-bottom: 0;
+}
+.xp-skillrow-label,
+.xp-skillrow .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.xp-answers {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.xp-answers dt {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.xp-answers dd {
+  margin: 1px 0 0;
+  white-space: pre-wrap;
+}
+.xp-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.xp-log li {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.xp-core td,
+.xp-core th {
+  font-size: 13px;
+}
+.xp-core td:not(:first-child),
+.xp-core th:not(:first-child) {
+  text-align: center;
+  width: 90px;
+}
+
+/* Le reporting. */
+.xp-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.xp-figures .card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.xp-figures b {
+  font-size: 22px;
+}
+.xp-figures span {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.xp-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 200px) 1fr 30px;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: none;
+  padding: 3px 4px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.xp-bar > span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xp-bar:hover,
+.xp-bar.on {
+  background: var(--wash);
+}
+.xp-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--wash);
+  overflow: hidden;
+}
+.xp-bar-track span {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  border-radius: 999px;
+}
+.xp-bar b {
+  text-align: right;
+}
+
+/* L'annuaire, côté startup. */
+.xp-dir-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+.xp-dir-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.xp-dir-card .btn {
+  align-self: flex-start;
+}
+.xp-reach {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.xp-reach a,
+.xp-reach button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.xp-reach a:hover,
+.xp-reach button:hover {
+  border-color: var(--blue);
+}
+.xp-reach small {
+  display: block;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .xp-figures {
+    grid-template-columns: 1fr;
+  }
+  .xp-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.xp-core .input {
+  height: 32px;
+  font-size: 13px;
+}
+.xp-core-off .input {
+  opacity: 0.55;
+}

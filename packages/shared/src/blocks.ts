@@ -15,6 +15,7 @@ export const BLOCK_TYPES = [
   'mentoring',
   'deliverable',
   'one_to_one',
+  'experts',
   'event',
   'campaign',
   'meeting',
@@ -34,6 +35,7 @@ export const IMPLEMENTED_BLOCK_TYPES = [
   'selection',
   'deliverable',
   'one_to_one',
+  'experts',
 ] as const satisfies readonly BlockType[];
 
 export type ImplementedBlockType = (typeof IMPLEMENTED_BLOCK_TYPES)[number];
@@ -99,6 +101,13 @@ export const BLOCK_TYPE_META: Record<BlockType, BlockTypeMeta> = {
     icon: 'users',
     implemented: true,
   },
+  experts: {
+    type: 'experts',
+    label: 'Experts',
+    blurb: 'Open a directory of experts to the cohort, so the startups can reach them.',
+    icon: 'compass',
+    implemented: true,
+  },
   event: { type: 'event', label: 'Event', blurb: 'Coming later.', icon: 'calendar', implemented: false },
   campaign: { type: 'campaign', label: 'Campaign', blurb: 'Coming later.', icon: 'send', implemented: false },
   meeting: { type: 'meeting', label: 'Meeting', blurb: 'Coming later.', icon: 'users', implemented: false },
@@ -109,7 +118,7 @@ export const BLOCK_LIBRARY: { group: string; types: BlockType[] }[] = [
   { group: 'Recruitment & selection', types: ['sourcing', 'application', 'evaluation', 'committee', 'selection'] },
   /* Le One to One prend la place du « Mentoring » prévu et jamais construit :
      un rendez-vous de mentoring en est un, avec un mentor. */
-  { group: 'Program delivery', types: ['workshop', 'one_to_one', 'deliverable', 'event'] },
+  { group: 'Program delivery', types: ['workshop', 'one_to_one', 'deliverable', 'experts', 'event'] },
   { group: 'Coordination', types: ['campaign', 'meeting', 'custom'] },
 ];
 
@@ -2007,6 +2016,17 @@ export function reportForm(config: { prep: { enabled: boolean } & FormShape; rep
   return sharedReport(config) ? prepForm(config)! : { layout: config.report.layout, pages: config.report.pages, fields: config.report.fields };
 }
 
+/**
+ * La brique Experts : l'annuaire qu'elle ouvre à la cohorte. « Tous » suit le
+ * réseau — un expert validé demain y entre de lui-même ; sinon, la liste choisie.
+ */
+export const expertsConfigSchema = z.object({
+  ...brickWindowFields,
+  intro: z.string().default(''),
+  mode: z.enum(['all', 'pick']).default('all'),
+  expertIds: z.array(z.string()).default([]),
+});
+
 export const blockConfigSchemas = {
   sourcing: sourcingConfigSchema,
   application: applicationConfigSchema,
@@ -2015,6 +2035,7 @@ export const blockConfigSchemas = {
   selection: selectionConfigSchema,
   deliverable: deliverableConfigSchema,
   one_to_one: oneToOneConfigSchema,
+  experts: expertsConfigSchema,
 } as const;
 
 export type SourcingConfig = z.infer<typeof sourcingConfigSchema>;
@@ -2024,6 +2045,7 @@ export type CommitteeConfig = z.infer<typeof committeeConfigSchema>;
 export type SelectionConfig = z.infer<typeof selectionConfigSchema>;
 export type DeliverableConfig = z.infer<typeof deliverableConfigSchema>;
 export type OneToOneConfig = z.infer<typeof oneToOneConfigSchema>;
+export type ExpertsConfig = z.infer<typeof expertsConfigSchema>;
 
 export type BlockConfigMap = {
   sourcing: SourcingConfig;
@@ -2033,6 +2055,7 @@ export type BlockConfigMap = {
   selection: SelectionConfig;
   deliverable: DeliverableConfig;
   one_to_one: OneToOneConfig;
+  experts: ExpertsConfig;
 };
 
 export type AnyBlockConfig = BlockConfigMap[ImplementedBlockType] | Record<string, unknown>;
@@ -2100,6 +2123,10 @@ export function blockConfigured(
       const c = block.config as OneToOneConfig;
       return c.interlocutors.length > 0 && reportForm(c).fields.length > 0;
     }
+    case 'experts': {
+      const c = block.config as ExpertsConfig;
+      return c.mode === 'all' || c.expertIds.length > 0;
+    }
     default:
       return true;
   }
@@ -2154,6 +2181,7 @@ export function blockMissing(
   if (block.type === 'one_to_one') {
     return (block.config as OneToOneConfig).interlocutors.length ? 'Add a report question' : 'Name an interlocutor';
   }
+  if (block.type === 'experts') return 'Pick an expert';
   return null;
 }
 

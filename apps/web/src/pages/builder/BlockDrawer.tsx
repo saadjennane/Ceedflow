@@ -9,6 +9,7 @@ import {
   type DeliverableConfig,
   type EvaluationConfig,
   type OneToOneConfig,
+  type ExpertsConfig,
   type SelectionConfig,
   type SourcingConfig,
   type TrackWithPhases,
@@ -26,6 +27,7 @@ import { DELIVERABLE_TABS, DeliverableSetup, type DeliverableTab } from './panel
 import { SELECTION_TABS, SelectionSetup, type SelectionTab } from './panels/SelectionPanel';
 import { SOURCING_TABS, SourcingSetup, type SourcingTab } from './panels/SourcingPanel';
 import { ONE_TO_ONE_TABS, OneToOneSetup, type OneToOneTab } from './panels/OneToOnePanel';
+import { EXPERTS_TABS, ExpertsSetup, type ExpertsTab } from './panels/ExpertsPanel';
 
 /**
  * The block's action does not live here — it lives in the edition's work tabs.
@@ -47,6 +49,7 @@ const DOOR_LABEL: Partial<Record<string, string>> = {
   committee: 'the panel, for its jurors',
   deliverable: 'the list, for the startups',
   one_to_one: 'the meetings, for the interlocutors',
+  experts: 'the directory, for the cohort',
 };
 
 /** What opens or closes a door — the only part of a brick saved the moment it changes. */
@@ -90,6 +93,7 @@ export function BlockDrawer({
   const [commTab, setCommTab] = useState<CommitteeTab>(currentTab === 'committees' ? 'Panels' : 'Overview');
   const [srcTab, setSrcTab] = useState<SourcingTab>('Channels');
   const [otoTab, setOtoTab] = useState<OneToOneTab>('Overview');
+  const [xpTab, setXpTab] = useState<ExpertsTab>('Overview');
   const [saving, setSaving] = useState(false);
   const toast = useToast();
 
@@ -161,7 +165,8 @@ export function BlockDrawer({
     block.type === 'evaluation' ||
     block.type === 'committee' ||
     block.type === 'deliverable' ||
-    block.type === 'one_to_one';
+    block.type === 'one_to_one' ||
+    block.type === 'experts';
   const committeeTab = commTabs.includes(commTab) ? commTab : 'Overview';
 
   return (
@@ -242,6 +247,12 @@ export function BlockDrawer({
                 : block.type === 'one_to_one'
                 ? ONE_TO_ONE_TABS.map((t) => (
                     <button key={t} role="tab" className={t === otoTab ? 'tab on' : 'tab'} onClick={() => setOtoTab(t)}>
+                      {t}
+                    </button>
+                  ))
+                : block.type === 'experts'
+                ? EXPERTS_TABS.map((t) => (
+                    <button key={t} role="tab" className={t === xpTab ? 'tab on' : 'tab'} onClick={() => setXpTab(t)}>
                       {t}
                     </button>
                   ))
@@ -386,6 +397,9 @@ export function BlockDrawer({
         )}
         {block.type === 'one_to_one' && (
           <OneToOneSetup block={block} config={draft as unknown as OneToOneConfig} patch={patch} tab={otoTab} />
+        )}
+        {block.type === 'experts' && (
+          <ExpertsSetup blockId={block.id} config={draft as unknown as ExpertsConfig} patch={patch} tab={xpTab} />
         )}
         {block.type === 'deliverable' && (
           <DeliverableSetup

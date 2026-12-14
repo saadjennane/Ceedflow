@@ -32,6 +32,7 @@ const WORDS = {
   'tab.messages': { fr: 'Messages', en: 'Messages' },
   'tab.meetings': { fr: 'Rendez-vous', en: 'Meetings' },
   'tab.mentoring': { fr: 'Mentoring', en: 'Mentoring' },
+  'tab.experts': { fr: 'Experts', en: 'Experts' },
   'tab.organisation': { fr: 'Organisations', en: 'Organisations' },
   'tab.profile': { fr: 'Profil', en: 'Profile' },
   'tab.programs': { fr: 'Programmes', en: 'Programs' },
