@@ -120,7 +120,8 @@ export interface ExpertSkill {
 
 export interface ExpertRow {
   id: string;
-  recordId: string;
+  /** Sa fiche dans l'annuaire — aucune tant qu'une inscription attend, ou a été refusée sans être gardée. */
+  recordId: string | null;
   name: string;
   email: string;
   phone: string;

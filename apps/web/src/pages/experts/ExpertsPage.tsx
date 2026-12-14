@@ -113,7 +113,7 @@ export function ExpertsPage() {
         ) : tab === 'review' ? (
           <Review experts={pending} canWrite={canWrite} onOpen={setOpen} onChanged={reload} link={settings.data ? joinUrl(settings.data.token) : ''} />
         ) : tab === 'declined' ? (
-          <Declined experts={all.filter((x) => x.status === 'rejected')} onOpen={setOpen} />
+          <Declined experts={all.filter((x) => x.status === 'rejected')} canWrite={canWrite} onOpen={setOpen} onChanged={reload} />
         ) : (
           <ContactsReport />
         )}
@@ -239,11 +239,12 @@ function Review({
 }) {
   const toast = useToast();
   const [busy, setBusy] = useState('');
-  const act = async (x: ExpertRow, verb: 'approve' | 'decline') => {
+  const [declining, setDeclining] = useState<ExpertRow | null>(null);
+  const act = async (x: ExpertRow, verb: 'approve') => {
     setBusy(x.id);
     try {
       await api.post(`/api/experts/${x.id}/${verb}`, {});
-      toast(verb === 'approve' ? `${x.name} joins the network — a welcome email is on its way.` : `${x.name} declined.`);
+      toast(`${x.name} joins the network — a welcome email is on its way.`);
       onChanged();
     } catch (err) {
       toast((err as Error).message, true);
@@ -271,10 +272,18 @@ function Review({
       {experts.map((x) => (
         <ExpertCard key={x.id} expert={x} onOpen={() => onOpen(x.id)}>
           <div className="xp-card-foot">
-            <span className="faint">{x.source === 'form' ? `Signed up ${formatDate(x.submittedAt ?? x.createdAt)}` : 'Added by the team'}</span>
+            <span className="faint">
+              {x.source === 'form' ? `Signed up ${formatDate(x.submittedAt ?? x.createdAt)}` : 'Added by the team'}
+              {x.recordId && (
+                <>
+                  {' · '}
+                  <Link to={`/directory/${x.recordId}`}>Already in Individuals</Link>
+                </>
+              )}
+            </span>
             {canWrite && (
               <div className="row" style={{ gap: 6 }}>
-                <button className="btn sm ghost" disabled={busy === x.id} onClick={() => act(x, 'decline')}>
+                <button className="btn sm ghost" disabled={busy === x.id} onClick={() => setDeclining(x)}>
                   Decline
                 </button>
                 <button className="btn sm primary" disabled={busy === x.id} onClick={() => act(x, 'approve')}>
@@ -285,12 +294,72 @@ function Review({
           </div>
         </ExpertCard>
       ))}
+      {declining && <DeclineModal expert={declining} onClose={() => setDeclining(null)} onDone={onChanged} />}
     </div>
   );
 }
 
-function Declined({ experts, onOpen }: { experts: ExpertRow[]; onOpen: (id: string) => void }) {
+/**
+ * Refuser : par défaut, rien n'entre dans l'annuaire. Garder la personne dans
+ * Individuals est un choix qu'on fait ici, à la main.
+ */
+function DeclineModal({ expert: x, onClose, onDone }: { expert: ExpertRow; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const decline = async (keep: boolean) => {
+    setBusy(true);
+    try {
+      await api.post(`/api/experts/${x.id}/decline`, { keep });
+      toast(keep ? `${x.name} declined — kept in Individuals.` : `${x.name} declined.`);
+      onDone();
+      onClose();
+    } catch (err) {
+      toast((err as Error).message, true);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={`Decline ${x.name}?`}
+      subtitle={
+        x.recordId
+          ? 'They stay in Individuals, where they already were — only the sign-up is declined.'
+          : 'Nothing is added to Individuals, unless you choose to keep them there.'
+      }
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          {!x.recordId && (
+            <button className="btn" disabled={busy} onClick={() => decline(true)}>
+              Decline, keep in Individuals
+            </button>
+          )}
+          <button className="btn danger" disabled={busy} onClick={() => decline(false)}>
+            Decline
+          </button>
+        </>
+      }
+    >
+      <p className="muted" style={{ margin: 0 }}>No email is sent to them.</p>
+    </Modal>
+  );
+}
+
+function Declined({ experts, canWrite, onOpen, onChanged }: { experts: ExpertRow[]; canWrite: boolean; onOpen: (id: string) => void; onChanged: () => void }) {
+  const toast = useToast();
   if (!experts.length) return <div className="empty">No declined sign-up.</div>;
+  const keep = async (x: ExpertRow) => {
+    try {
+      await api.post(`/api/experts/${x.id}/keep`, {});
+      toast(`${x.name} is now in Individuals.`);
+      onChanged();
+    } catch (err) {
+      toast((err as Error).message, true);
+    }
+  };
   return (
     <div className="xp-grid">
       {experts.map((x) => (
@@ -300,6 +369,17 @@ function Declined({ experts, onOpen }: { experts: ExpertRow[]; onOpen: (id: stri
               Declined {formatDate(x.reviewedAt)}
               {x.reviewedByName ? ` by ${x.reviewedByName}` : ''}
             </span>
+            {x.recordId ? (
+              <Link to={`/directory/${x.recordId}`} className="faint">
+                In Individuals
+              </Link>
+            ) : (
+              canWrite && (
+                <button className="btn sm" onClick={() => keep(x)}>
+                  Keep in Individuals
+                </button>
+              )
+            )}
           </div>
         </ExpertCard>
       ))}
@@ -334,6 +414,7 @@ function ExpertDrawer({
   const [draft, setDraft] = useState<{ jobTitle: string; company: string; bio: string; shareContact: boolean; skillIds: string[]; otherSkills: string[] } | null>(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [declining, setDeclining] = useState(false);
   const toast = useToast();
   const x = detail.data;
   const d = draft ?? (x ? { jobTitle: x.jobTitle, company: x.company, bio: x.bio, shareContact: x.shareContact, skillIds: x.skills.map((s) => s.id), otherSkills: [] } : null);
@@ -354,10 +435,10 @@ function ExpertDrawer({
       setSaving(false);
     }
   };
-  const act = async (verb: 'approve' | 'decline') => {
+  const act = async (verb: 'approve' | 'keep') => {
     try {
       await api.post(`/api/experts/${id}/${verb}`, {});
-      toast(verb === 'approve' ? 'Approved — a welcome email is on its way.' : 'Declined.');
+      toast(verb === 'approve' ? 'Approved — a welcome email is on its way.' : 'Now in Individuals.');
       detail.reload();
       onChanged();
     } catch (err) {
@@ -386,7 +467,7 @@ function ExpertDrawer({
           x && (
             <span className="row" style={{ gap: 8 }}>
               <span className={`badge ${tone}`}>{word}</span>
-              <Link to={`/directory/${x.recordId}`}>Open the individual page</Link>
+              {x.recordId ? <Link to={`/directory/${x.recordId}`}>Open the individual page</Link> : <span className="faint">Not in Individuals</span>}
             </span>
           )
         }
@@ -403,8 +484,13 @@ function ExpertDrawer({
                 </button>
               )}
               {x.status === 'pending' && (
-                <button className="btn ghost" onClick={() => act('decline')}>
+                <button className="btn ghost" onClick={() => setDeclining(true)}>
                   Decline
+                </button>
+              )}
+              {x.status === 'rejected' && !x.recordId && (
+                <button className="btn ghost" onClick={() => act('keep')}>
+                  Keep in Individuals
                 </button>
               )}
               <button className="btn primary" disabled={!draft || saving} onClick={save}>
@@ -496,10 +582,24 @@ function ExpertDrawer({
           </div>
         )}
       </Drawer>
+      {declining && x && (
+        <DeclineModal
+          expert={x}
+          onClose={() => setDeclining(false)}
+          onDone={() => {
+            detail.reload();
+            onChanged();
+          }}
+        />
+      )}
       {removing && x && (
         <ConfirmDialog
           title={`Remove ${x.name} from the network?`}
-          body="Their individual page stays, and so does the record of who contacted them. They leave every experts directory."
+          body={
+            x.recordId
+              ? 'Their individual page stays, and so does the record of who contacted them. They leave every experts directory.'
+              : 'Their sign-up is deleted. Nothing was added to Individuals.'
+          }
           confirmLabel="Remove"
           destructive
           onConfirm={remove}

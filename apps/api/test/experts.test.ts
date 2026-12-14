@@ -114,6 +114,9 @@ describe('experts', { skip: skipWithoutServer }, () => {
     assert.equal(amal.source, 'form');
     assert.equal(amal.skills.length, 3);
 
+    const records = await all(`select 1 from records where exists (select 1 from jsonb_array_elements_text(emails) e where e = $1)`, [`amal.${mark}@example.test`]);
+    assert.equal(records.length, 0, 'no individual until the team approves');
+
     const told = await all(`select 1 from notifications where record_id = $1 and kind = 'expert_signup'`, [p.kenza!.record]);
     assert.equal(told.length, 1, 'the team hears about it');
   });
@@ -146,8 +149,13 @@ describe('experts', { skip: skipWithoutServer }, () => {
     assert.equal(records.length, 1);
     const rows = await all<{ record_id: string }>('select record_id from experts where center_id = $1 and record_id = $2', [center, known.id]);
     assert.equal(rows.length, 1);
-    const member = await all('select 1 from center_members where record_id = $1 and center_id = $2', [known.id, center]);
-    assert.equal(member.length, 1, 'the person joins the centre’s community');
+    const member = async () => (await all('select 1 from center_members where record_id = $1 and center_id = $2', [known.id, center])).length;
+    assert.equal(await member(), 0, 'not in the centre’s community before approval');
+    const yassir = (await all<{ id: string }>('select id from experts where center_id = $1 and record_id = $2', [center, known.id]))[0]!;
+    await staff('POST', `/api/experts/${yassir.id}/approve`);
+    assert.equal(await member(), 1, 'approved: the existing individual joins the centre, no new one');
+    assert.equal((await all(`select id from records where exists (select 1 from jsonb_array_elements_text(emails) e where e = $1)`, [`yassir.${mark}@example.test`])).length, 1);
+    await all(`update experts set status = 'pending' where id = $1`, [yassir.id]);
   });
 
   it('follows the centre’s form: every question can be renamed, made optional, hidden or required', async () => {
@@ -179,12 +187,13 @@ describe('experts', { skip: skipWithoutServer }, () => {
       shareContact: true,
     });
     assert.equal(ok.statusCode, 201, ok.body);
-    const lina = await all<{ name: string; share_contact: boolean; emails: string[] }>(
-      `select r.name, x.share_contact, r.emails from experts x join records r on r.id = x.record_id where x.center_id = $1 and r.name = 'Lina'`,
+    const lina = await all<{ last_name: string; share_contact: boolean; email: string }>(
+      `select last_name, share_contact, email from experts where center_id = $1 and first_name = 'Lina'`,
       [center],
     );
-    assert.equal(lina.length, 1, 'a question not asked is not stored — no last name');
-    assert.deepEqual(lina[0]!.emails, []);
+    assert.equal(lina.length, 1);
+    assert.equal(lina[0]!.last_name, '', 'a question not asked is not stored');
+    assert.equal(lina[0]!.email, '');
     assert.equal(lina[0]!.share_contact, false, 'consent not asked: nothing is shared');
 
     await staff('PUT', '/api/experts/settings/form', form);
@@ -195,6 +204,9 @@ describe('experts', { skip: skipWithoutServer }, () => {
     const res = await staff('POST', `/api/experts/${amal.id}/approve`);
     assert.equal(res.statusCode, 200, res.body);
     assert.equal(res.json().status, 'approved');
+    assert.ok(res.json().recordId, 'approved: the individual is created');
+    const created = await all<{ origin: string }>(`select origin from records where exists (select 1 from jsonb_array_elements_text(emails) e where e = $1)`, [`amal.${mark}@example.test`]);
+    assert.equal(created.length, 1);
     const letters = await all(`select 1 from outbox where to_email = $1 and kind = 'expert_welcome'`, [`amal.${mark}@example.test`]);
     assert.equal(letters.length, 1);
     await staff('POST', `/api/experts/${amal.id}/approve`);
@@ -207,6 +219,36 @@ describe('experts', { skip: skipWithoutServer }, () => {
     const merged = await skills();
     assert.ok(!merged.some((s) => s.id === cyber.id));
     assert.equal(merged.find((s) => s.id === data.id)!.count, 1);
+  });
+
+  it('declines without a trace in the directory — or keeps the person, when asked', async () => {
+    const skill = (await skills())[0]!;
+    const signUp = async (key: string) => {
+      const res = await call(null, 'POST', `/api/public/experts/${joinToken}`, {
+        firstName: key, lastName: mark, email: `${key}.${mark}@example.test`, jobTitle: 'X', company: 'Y', skillIds: [skill.id],
+      });
+      assert.equal(res.statusCode, 201, res.body);
+      return ((await staff('GET', '/api/experts')).json() as { id: string; name: string }[]).find((x) => x.name === `${key} ${mark}`)!;
+    };
+    const inDirectory = async (key: string) =>
+      (await all(`select 1 from records where exists (select 1 from jsonb_array_elements_text(emails) e where e = $1)`, [`${key}.${mark}@example.test`])).length;
+
+    const nadia = await signUp('nadia');
+    const no = await staff('POST', `/api/experts/${nadia.id}/decline`, {});
+    assert.equal(no.json().status, 'rejected');
+    assert.equal(no.json().recordId, null);
+    assert.equal(await inDirectory('nadia'), 0, 'declined: nothing in Individuals');
+    const later = await staff('POST', `/api/experts/${nadia.id}/keep`, {});
+    assert.ok(later.json().recordId, 'kept afterwards');
+    assert.equal(later.json().status, 'rejected', 'kept, still declined');
+    assert.equal(await inDirectory('nadia'), 1);
+
+    const karim = await signUp('karim');
+    const kept = await staff('POST', `/api/experts/${karim.id}/decline`, { keep: true });
+    assert.equal(kept.json().status, 'rejected');
+    assert.ok(kept.json().recordId);
+    assert.equal(await inDirectory('karim'), 1);
+    assert.equal((await all(`select 1 from outbox where to_email = $1 and kind = 'expert_welcome'`, [`karim.${mark}@example.test`])).length, 0, 'no welcome for a declined expert');
   });
 
   it('adds an individual by hand, approved at once, and only once', async () => {

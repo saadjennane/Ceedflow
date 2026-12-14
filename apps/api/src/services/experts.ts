@@ -202,7 +202,12 @@ interface RawRow extends Omit<ExpertRow, 'email' | 'phone' | 'photoUrl'> {
 }
 
 const ROW = `
-  select x.id, x.record_id as "recordId", r.name, r.emails, r.phones, coalesce(r.linkedin, '') as linkedin,
+  select x.id, x.record_id as "recordId",
+         /* Une inscription pas encore validée n'a pas de fiche : ce qu'elle a envoyé en tient lieu. */
+         coalesce(r.name, nullif(trim(x.first_name || ' ' || x.last_name), ''), nullif(x.email, ''), 'Expert') as name,
+         coalesce(r.emails, case when x.email = '' then '[]'::jsonb else jsonb_build_array(x.email) end) as emails,
+         coalesce(r.phones, case when x.phone = '' then '[]'::jsonb else jsonb_build_array(x.phone) end) as phones,
+         coalesce(nullif(r.linkedin, ''), x.linkedin, '') as linkedin,
          r.logo_upload_id as "logoUploadId", x.status, x.source, x.job_title as "jobTitle", x.company, x.bio,
          x.share_contact as "shareContact", x.submitted_at as "submittedAt", x.reviewed_by_name as "reviewedByName",
          x.reviewed_at as "reviewedAt", x.created_at as "createdAt",
@@ -210,7 +215,7 @@ const ROW = `
          exists (select 1 from accounts a where a.record_id = x.record_id and a.disabled_at is null) as "hasAccount",
          coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'label', s.label, 'official', s.official) order by s.official desc, s.position, s.label)
                      from expert_skill_links l join expert_skills s on s.id = l.skill_id where l.expert_id = x.id), '[]'::jsonb) as skills
-    from experts x join records r on r.id = x.record_id`;
+    from experts x left join records r on r.id = x.record_id`;
 
 const photo = (uploadId: string | null) => (uploadId ? `/api/uploads/${uploadId}` : null);
 
@@ -220,7 +225,7 @@ function shape(r: RawRow): ExpertRow {
 }
 
 export async function listExperts(centerId: string): Promise<ExpertRow[]> {
-  const rows = await all<RawRow>(`${ROW} where x.center_id = $1 and r.deleted_at is null order by lower(r.name)`, [centerId]);
+  const rows = await all<RawRow>(`${ROW} where x.center_id = $1 and (x.record_id is null or r.deleted_at is null) order by lower(coalesce(r.name, x.first_name || ' ' || x.last_name, x.email))`, [centerId]);
   return rows.map(shape);
 }
 
@@ -344,17 +349,98 @@ export async function updateExpert(
 }
 
 /**
- * Valider ou refuser. Valider pour la première fois lui écrit — la bienvenue,
- * et de quoi entrer dans son espace, d'où il répondra aux startups.
+ * La fiche de l'annuaire d'une inscription, au moment où on la garde : celle
+ * qui porte déjà son email, sinon une nouvelle. Ce que la fiche existante
+ * n'avait pas, l'inscription le complète ; elle n'écrase rien.
+ *
+ * Si le centre a déjà une ligne d'expert sur cette fiche (ajoutée à la main
+ * entre-temps), l'inscription s'y fond plutôt que d'en faire deux.
  */
-export async function reviewExpert(centerId: string, id: string, status: 'approved' | 'rejected', by: By): Promise<ExpertRow> {
-  const before = await rowOf(centerId, id);
-  await all(
-    `update experts set status = $2, reviewed_by = $3, reviewed_by_name = $4, reviewed_at = now(), updated_at = now() where id = $1`,
-    [id, status, by?.id ?? null, by?.name ?? ''],
+async function ensureRecord(centerId: string, id: string, by: By): Promise<string> {
+  const x = await one<{ recordId: string | null; firstName: string; lastName: string; email: string; phone: string; linkedin: string; jobTitle: string }>(
+    `select record_id as "recordId", first_name as "firstName", last_name as "lastName", email, phone, linkedin, job_title as "jobTitle"
+       from experts where id = $1`,
+    [id],
   );
-  if (status === 'approved' && before.status !== 'approved') await welcome(centerId, before.recordId);
-  return rowOf(centerId, id);
+  if (!x) throw new HttpError(404, 'This expert is not in this centre.');
+  if (x.recordId) {
+    await joinCenter(x.recordId, centerId, 'signup', { by });
+    return id;
+  }
+  return inCenter(centerId, async () => {
+    const known = x.email ? await dir.findByEmail('person', x.email) : null;
+    let recordId: string;
+    if (known) {
+      recordId = known.id;
+      const fill: Record<string, unknown> = {};
+      if (!known.jobTitle && x.jobTitle) fill.jobTitle = x.jobTitle;
+      if (!known.linkedin && x.linkedin) fill.linkedin = x.linkedin;
+      const phones = (known.phones ?? []).filter(Boolean);
+      if (x.phone && !phones.includes(x.phone)) fill.phones = [...phones, x.phone];
+      if (Object.keys(fill).length) await dir.updateRecord(recordId, fill);
+      await joinCenter(recordId, centerId, 'signup', { by });
+    } else {
+      const name = `${x.firstName} ${x.lastName}`.trim() || x.email || 'Expert';
+      recordId = (
+        await dir.createRecord({
+          kind: 'person',
+          name,
+          firstName: x.firstName,
+          lastName: x.lastName,
+          emails: x.email ? [x.email] : [],
+          phones: x.phone ? [x.phone] : [],
+          jobTitle: x.jobTitle,
+          linkedin: x.linkedin,
+          origin: 'signup',
+          centerId,
+          by,
+        })
+      ).id;
+    }
+    const twin = await one<{ id: string }>('select id from experts where center_id = $1 and record_id = $2 and id <> $3', [centerId, recordId, id]);
+    if (twin) {
+      /* La ligne déjà là garde son histoire ; l'inscription lui apporte ses compétences. */
+      await all('insert into expert_skill_links (expert_id, skill_id) select $2, skill_id from expert_skill_links where expert_id = $1 on conflict do nothing', [id, twin.id]);
+      await all('delete from experts where id = $1', [id]);
+      return twin.id;
+    }
+    await all('update experts set record_id = $2, updated_at = now() where id = $1', [id, recordId]);
+    return id;
+  });
+}
+
+/**
+ * Valider ou refuser. Valider crée sa fiche dans l'annuaire — ou reprend celle
+ * qui existe — et, la première fois, lui écrit : la bienvenue, et de quoi
+ * entrer dans son espace, d'où il répondra aux startups. Refuser ne crée rien,
+ * sauf si l'équipe choisit de garder la personne dans l'annuaire.
+ */
+export async function reviewExpert(
+  centerId: string,
+  id: string,
+  status: 'approved' | 'rejected',
+  by: By,
+  opts: { keep?: boolean } = {},
+): Promise<ExpertRow> {
+  const before = await rowOf(centerId, id);
+  const target = status === 'approved' || opts.keep ? await ensureRecord(centerId, id, by) : id;
+  const current = target === id ? before : await rowOf(centerId, target);
+  /* Fondue dans une ligne déjà validée : on ne la refuse pas pour autant. */
+  if (!(current.status === 'approved' && status === 'rejected' && target !== id)) {
+    await all(
+      `update experts set status = $2, reviewed_by = $3, reviewed_by_name = $4, reviewed_at = now(), updated_at = now() where id = $1`,
+      [target, status, by?.id ?? null, by?.name ?? ''],
+    );
+  }
+  const after = await rowOf(centerId, target);
+  if (status === 'approved' && current.status !== 'approved' && after.recordId) await welcome(centerId, after.recordId);
+  return after;
+}
+
+/** Une inscription refusée, gardée après coup dans l'annuaire. */
+export async function keepExpert(centerId: string, id: string, by: By): Promise<ExpertRow> {
+  await rowOf(centerId, id);
+  return rowOf(centerId, await ensureRecord(centerId, id, by));
 }
 
 async function welcome(centerId: string, recordId: string): Promise<void> {
@@ -413,9 +499,10 @@ export async function publicExpertForm(joinToken: string) {
 }
 
 /**
- * Une inscription. La personne est retrouvée par son email, ou créée ; sa
- * ligne d'expert attend la validation. S'inscrire deux fois met à jour la
- * même ligne — et ne fait pas sortir du réseau quelqu'un qui y est déjà.
+ * Une inscription. Elle ne crée rien dans l'annuaire : elle garde qui l'a
+ * envoyée, et attend la validation. Une personne déjà dans l'annuaire (même
+ * email) y est reliée d'emblée, sans fiche de plus. S'inscrire deux fois met à
+ * jour la même demande — et ne fait pas sortir du réseau quelqu'un qui y est.
  */
 export async function joinExperts(joinToken: string, input: ExpertJoinInput): Promise<{ status: 'pending' | 'already' }> {
   const centerId = await centerOfToken(joinToken);
@@ -443,65 +530,49 @@ export async function joinExperts(joinToken: string, input: ExpertJoinInput): Pr
   const shareContact = form.core.consent.shown && input.shareContact;
   const skillIds = skills.shown ? input.skillIds : [];
   const otherSkills = skills.shown ? input.otherSkills : [];
-  return inCenter(centerId, async () => {
-    /* Sans email, impossible de reconnaître quelqu'un : une nouvelle fiche. */
-    let record = email ? await dir.findByEmail('person', email) : null;
-    if (!record) {
-      record = await dir.createRecord({
-        kind: 'person',
-        name,
-        firstName: shown('firstName'),
-        lastName: shown('lastName'),
-        emails: email ? [email] : [],
-        phones: shown('phone') ? [shown('phone')] : [],
-        jobTitle: shown('jobTitle'),
-        linkedin: shown('linkedin'),
-        origin: 'signup',
-        centerId,
-        by: null,
-      });
-    } else {
-      await joinCenter(record.id, centerId, 'signup', { by: null });
-      /* Ce que la fiche n'avait pas, la réponse le complète ; elle n'écrase rien. */
-      const fill: Record<string, unknown> = {};
-      if (!record.jobTitle && shown('jobTitle')) fill.jobTitle = shown('jobTitle');
-      if (!record.linkedin && shown('linkedin')) fill.linkedin = shown('linkedin');
-      const phones = (record.phones ?? []).filter(Boolean);
-      if (shown('phone') && !phones.includes(shown('phone'))) fill.phones = [...phones, shown('phone')];
-      if (Object.keys(fill).length) await dir.updateRecord(record.id, fill);
-    }
 
-    const labels = Object.fromEntries(form.fields.map((f) => [f.id, { label: f.label, type: f.type }]));
-    const stored = { ...Object.fromEntries(Object.entries(answers).filter(([k]) => k in labels)), __labels: labels };
-    const existing = await one<{ id: string; status: ExpertStatus }>('select id, status from experts where center_id = $1 and record_id = $2', [centerId, record.id]);
-    if (existing?.status === 'approved') return { status: 'already' as const };
+  const known = email ? await dir.findByEmail('person', email) : null;
+  /* La demande déjà là : sur la même fiche, ou, sans fiche encore, sur le même email. */
+  const existing = known
+    ? await one<{ id: string; status: ExpertStatus }>('select id, status from experts where center_id = $1 and record_id = $2', [centerId, known.id])
+    : email
+      ? await one<{ id: string; status: ExpertStatus }>('select id, status from experts where center_id = $1 and record_id is null and lower(email) = $2', [centerId, email])
+      : null;
+  if (existing?.status === 'approved') return { status: 'already' };
 
-    const id = existing?.id ?? newId('xpt');
-    if (existing) {
-      await all(
-        `update experts set status = 'pending', source = 'form', job_title = $2, company = $3, bio = $4, share_contact = $5,
-           answers = $6::jsonb, submitted_at = now(), reviewed_by = null, reviewed_by_name = '', reviewed_at = null, updated_at = now()
-         where id = $1`,
-        [id, shown('jobTitle'), shown('company'), shown('bio'), shareContact, stored],
-      );
-    } else {
-      await all(
-        `insert into experts (id, center_id, record_id, status, source, job_title, company, bio, share_contact, answers, submitted_at)
-         values ($1, $2, $3, 'pending', 'form', $4, $5, $6, $7, $8::jsonb, now())`,
-        [id, centerId, record.id, shown('jobTitle'), shown('company'), shown('bio'), shareContact, stored],
-      );
-    }
-    await setSkills(centerId, id, skillIds, otherSkills);
-    await notify({
-      recordIds: await teamOfCenter(centerId),
-      kind: 'expert_signup',
-      title: `${name} wants to join the expert network`,
-      body: [shown('jobTitle'), shown('company')].filter(Boolean).join(' · '),
-      href: '/experts?tab=review',
-      centerId,
-    });
-    return { status: 'pending' as const };
+  const labels = Object.fromEntries(form.fields.map((f) => [f.id, { label: f.label, type: f.type }]));
+  const stored = { ...Object.fromEntries(Object.entries(answers).filter(([k]) => k in labels)), __labels: labels };
+  const values = [
+    known?.id ?? null, shown('firstName'), shown('lastName'), email, shown('phone'), shown('linkedin'),
+    shown('jobTitle'), shown('company'), shown('bio'), shareContact, stored,
+  ];
+  const id = existing?.id ?? newId('xpt');
+  if (existing) {
+    await all(
+      `update experts set record_id = coalesce(record_id, $2), first_name = $3, last_name = $4, email = $5, phone = $6, linkedin = $7,
+         job_title = $8, company = $9, bio = $10, share_contact = $11, answers = $12::jsonb,
+         status = 'pending', source = 'form', submitted_at = now(), reviewed_by = null, reviewed_by_name = '', reviewed_at = null, updated_at = now()
+       where id = $1`,
+      [id, ...values],
+    );
+  } else {
+    await all(
+      `insert into experts (id, center_id, record_id, first_name, last_name, email, phone, linkedin, job_title, company, bio, share_contact, answers,
+         status, source, submitted_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, 'pending', 'form', now())`,
+      [id, centerId, ...values],
+    );
+  }
+  await setSkills(centerId, id, skillIds, otherSkills);
+  await notify({
+    recordIds: await teamOfCenter(centerId),
+    kind: 'expert_signup',
+    title: `${name} wants to join the expert network`,
+    body: [shown('jobTitle'), shown('company')].filter(Boolean).join(' · '),
+    href: '/experts?tab=review',
+    centerId,
   });
+  return { status: 'pending' };
 }
 
 /* ------------------------------------------------------------------ */
@@ -589,7 +660,7 @@ export async function reachExpert(who: { recordId: string; name: string }, block
     phone: expert.shareContact ? expert.phone : '',
     linkedin: expert.linkedin,
     canMessage: expert.hasAccount,
-    recordId: expert.recordId,
+    recordId: expert.recordId ?? "",
   };
 }
 

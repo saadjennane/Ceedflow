@@ -19,6 +19,7 @@ import {
   expertOfRecord,
   expertSettings,
   joinExperts,
+  keepExpert,
   listExperts,
   listSkills,
   mergeSkill,
@@ -118,7 +119,11 @@ export async function expertRoutes(app: FastifyInstance) {
   app.patch('/api/experts/:id', async (req) => updateExpert(currentCenter(), (req.params as { id: string }).id, parse(patchInput, req.body)));
 
   app.post('/api/experts/:id/approve', async (req) => reviewExpert(currentCenter(), (req.params as { id: string }).id, 'approved', by(req)));
-  app.post('/api/experts/:id/decline', async (req) => reviewExpert(currentCenter(), (req.params as { id: string }).id, 'rejected', by(req)));
+  app.post('/api/experts/:id/decline', async (req) => {
+    const { keep } = parse(z.object({ keep: z.boolean().default(false) }), req.body ?? {});
+    return reviewExpert(currentCenter(), (req.params as { id: string }).id, 'rejected', by(req), { keep });
+  });
+  app.post('/api/experts/:id/keep', async (req) => keepExpert(currentCenter(), (req.params as { id: string }).id, by(req)));
 
   app.delete('/api/experts/:id', async (req, reply) => {
     await removeExpert(currentCenter(), (req.params as { id: string }).id);
