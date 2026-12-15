@@ -12,6 +12,10 @@ import {
   type FormField,
   type TrackWithPhases,
   shownFieldIds,
+  FORM_LANGS,
+  FORM_LANG_NAME,
+  FORM_LANG_SHORT,
+  type FormLang,
 } from '@ceed/shared';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -100,6 +104,12 @@ export function CandidatesTab({
     const blocks = orderedBlocks(track).filter((b) => b.type === 'application');
     return blocks.flatMap((b) => (b.config as ApplicationConfig).fields);
   }, [track]);
+  /* La langue de chaque candidature : celle où le formulaire a été rempli, sinon sa langue principale. */
+  const appForm = orderedBlocks(track).find((b) => b.type === 'application')?.config as ApplicationConfig | undefined;
+  const baseLang = appForm?.baseLang ?? 'fr';
+  const langOf = (c: Candidate) => c.lang || baseLang;
+  const multilingual = Boolean(appForm?.languages.some((l) => l !== baseLang)) || candidates.some((c) => c.lang && c.lang !== baseLang);
+  const [langFilter, setLangFilter] = useState('');
 
   // The cohort is not another list: it is the candidates a Selection marked
   // Selected, across every track. The funnel below it is the track's.
@@ -133,6 +143,7 @@ export function CandidatesTab({
     if (key === 'accountState') return candidate.accountState ?? '';
     if (key === 'status') return wordFor(candidate.id)?.label ?? '';
     if (key === 'source') return candidate.source;
+    if (key === 'lang') return langOf(candidate);
     if (key === 'submittedAt') return candidate.submittedAt;
     const raw = candidate.answers[key];
     if (Array.isArray(raw)) return raw.join(', ');
@@ -143,6 +154,7 @@ export function CandidatesTab({
     const needle = query.trim().toLowerCase();
     const filtered = scope.filter((c) => {
       if (status && wordFor(c.id)?.label !== status) return false;
+      if (langFilter && langOf(c) !== langFilter) return false;
       if (!needle) return true;
       return [c.orgName, c.contactName, c.email, c.source, ...Object.values(c.answers).map(String)]
         .join(' ')
@@ -155,7 +167,7 @@ export function CandidatesTab({
       if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * sort.dir;
       return String(av).localeCompare(String(bv), undefined, { numeric: true }) * sort.dir;
     });
-  }, [scope, query, status, sort, roster.data]);
+  }, [scope, query, status, sort, roster.data, langFilter]);
 
   const open = candidates.find((c) => c.id === openId) ?? null;
 
@@ -241,6 +253,16 @@ export function CandidatesTab({
             </option>
           ))}
         </select>
+        {multilingual && (
+          <select className="status-select" value={langFilter} onChange={(e) => setLangFilter(e.target.value)} aria-label="Language">
+            <option value="">Every language</option>
+            {FORM_LANGS.map((l) => (
+              <option key={l} value={l}>
+                {FORM_LANG_NAME[l]}
+              </option>
+            ))}
+          </select>
+        )}
         <span className="faint" style={{ fontSize: 12.5 }}>
           <span className="num">{rows.length}</span> of <span className="num">{scope.length}</span>
           {step ? ` at ${step.name}` : ''}
@@ -306,6 +328,7 @@ export function CandidatesTab({
                   return field ? header(field.id, field.label) : null;
                 })}
                 {header('source', 'Source')}
+                {multilingual && header('lang', 'Language')}
                 {header('status', 'Status')}
                 {header('submittedAt', 'Received')}
               </tr>
@@ -359,6 +382,7 @@ export function CandidatesTab({
                     </td>
                   ))}
                   <td className="muted">{candidate.source || '—'}</td>
+                  {multilingual && <td className="muted">{FORM_LANG_SHORT[langOf(candidate) as FormLang] ?? langOf(candidate)}</td>}
                   <td>
                     {(() => {
                       const word = wordFor(candidate.id);

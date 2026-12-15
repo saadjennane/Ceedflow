@@ -38,6 +38,12 @@ export function FormFieldInput({
      qu'on a encore sous les yeux. Rien tant que le champ est vide — « non
      renseigné » n'est pas une faute. */
   const problem = readOnly ? '' : contactProblem(field.type, value);
+  /* Lue dans une autre langue, une question montre ses choix traduits ; la valeur gardée reste celle d'origine. */
+  const shownAs = (o: string) => {
+    const labels = (field as { optionLabels?: string[] }).optionLabels;
+    const at = field.options.indexOf(o);
+    return labels && at >= 0 ? (labels[at] ?? o) : o;
+  };
 
   const label = (
     <label>
@@ -58,7 +64,7 @@ export function FormFieldInput({
           and what was not is one mark. A file keeps its own rendering: it has
           a name and a link, which are worth more than its text. */}
       {readOnly && field.type !== 'file' ? (
-        <ReadValue field={field} value={value} />
+        <ReadValue field={field} value={Array.isArray(value) ? value.map((v) => shownAs(String(v))) : typeof value === 'string' && field.options.length ? shownAs(value) : value} />
       ) : field.type === 'long_text' ? (
         <textarea
           className={error ? 'textarea bad' : 'textarea'}
@@ -77,7 +83,7 @@ export function FormFieldInput({
           <option value="">{t('field.choose')}</option>
           {field.options.map((o) => (
             <option key={o} value={o}>
-              {o}
+              {shownAs(o)}
             </option>
           ))}
         </select>
@@ -93,7 +99,7 @@ export function FormFieldInput({
                   checked={chosen.includes(o)}
                   onChange={(e) => onChange(e.target.checked ? [...chosen, o] : chosen.filter((x) => x !== o))}
                 />
-                <span style={{ fontSize: 13 }}>{o}</span>
+                <span style={{ fontSize: 13 }}>{shownAs(o)}</span>
               </label>
             );
           })}

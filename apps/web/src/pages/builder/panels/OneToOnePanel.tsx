@@ -31,6 +31,7 @@ import { PeoplePicker } from '../../directory/PeoplePicker';
 import { DateField, NumberField, TextField } from '../../../ui/Field';
 import { Icon } from '../../../ui/Icon';
 import { QuestionsEditor } from '../../../ui/QuestionsEditor';
+import { FormLanguages } from '../../../ui/FormLanguages';
 
 export const ONE_TO_ONE_TABS = ['Overview', 'Invitations', 'Interlocutors', 'Sessions', 'Preparation', 'Report', 'Messages'] as const;
 export type OneToOneTab = (typeof ONE_TO_ONE_TABS)[number];
@@ -274,6 +275,10 @@ export function OneToOneSetup({
         </label>
         {config.prep.enabled && (
           <>
+            <FormLanguages
+              value={config.prep}
+              onChange={(next) => patch({ prep: { ...config.prep, languages: next.languages, baseLang: next.baseLang, texts: next.texts, fields: next.fields, pages: next.pages } })}
+            />
             <QuestionsEditor
               value={config.prep}
               onChange={(partial) => patch({ prep: { ...config.prep, ...partial } })}

@@ -51,6 +51,8 @@ import {
   calendarSentence,
   icsOf,
   type CalendarEvent,
+  langsOf,
+  type FormLang,
 } from '@ceed/shared';
 import { accessFor } from './invitations.js';
 import { isTestRecord } from './testIdentity.js';
@@ -807,6 +809,9 @@ export interface MeetingInvitation {
   /** The startup's preparation, when the brick asks for one — member space only. */
   prep: {
     pages: { page: FormPage; fields: FormField[] }[];
+    languages: FormLang[];
+    baseLang: FormLang;
+    texts: Partial<Record<FormLang, Record<string, string>>>;
     answers: Record<string, unknown>;
     locked: boolean;
     submittedAt: string | null;
@@ -891,6 +896,10 @@ async function pageOf(meeting: OneToOneMeeting): Promise<{ meeting: OneToOneMeet
         if (!c || !form || meeting.status === 'cancelled') return null;
         return {
           pages: formPages(form),
+          /* Les langues où la préparation se lit. */
+          languages: langsOf(c.prep),
+          baseLang: c.prep.baseLang,
+          texts: c.prep.texts,
           answers: meeting.prep ?? {},
           locked: prepLocked(meeting, c.prep),
           submittedAt: meeting.prepSubmittedAt,

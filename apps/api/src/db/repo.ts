@@ -61,7 +61,7 @@ const CANDIDATE_SELECT = `select c.id, c.edition_id as "editionId", c.track_id a
   coalesce(p.last_name, '') as "contactLastName",
   coalesce(nullif(p.email, ''), o.email, '') as "email",
   coalesce(nullif(p.phone, ''), o.phone, '') as "phone",
-  c.source, c.status, c.mentor_id as "mentorId", coalesce(m.name, '') as "mentorName",
+  c.source, c.lang, c.status, c.mentor_id as "mentorId", coalesce(m.name, '') as "mentorName",
   c.cohort_status as "cohortStatus", c.answers,
   -- Derived here rather than stored: an account nobody was told about, one whose
   -- owner has not come, and one they made their own.
@@ -900,12 +900,13 @@ export async function createCandidate(input: {
   source?: string;
   answers?: Record<string, unknown>;
   submittedAt?: string;
+  lang?: string;
 }): Promise<Candidate> {
   const conn = await db();
   const id = idOf.candidate();
   await conn.query(
-    `insert into candidates (id, edition_id, track_id, origin_block_id, org_id, person_id, source, answers, submitted_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8, coalesce($9::timestamptz, now()))`,
+    `insert into candidates (id, edition_id, track_id, origin_block_id, org_id, person_id, source, answers, submitted_at, lang)
+     values ($1,$2,$3,$4,$5,$6,$7,$8, coalesce($9::timestamptz, now()), $10)`,
     [
       id,
       input.editionId,
@@ -916,6 +917,7 @@ export async function createCandidate(input: {
       input.source ?? '',
       input.answers ?? {},
       input.submittedAt ?? null,
+      input.lang ?? '',
     ],
   );
   /* Candidater rattache au centre qui organise le programme : l'organisation

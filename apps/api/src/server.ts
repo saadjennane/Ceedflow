@@ -25,6 +25,7 @@ import { oneToOnePublicRoutes, oneToOneRoutes } from './routes/oneToOne.js';
 import { reportingRoutes } from './routes/reporting.js';
 import { sendUnreadEmails } from './services/messaging.js';
 import { memberMessageRoutes, messageRoutes } from './routes/messages.js';
+import { translateRoutes } from './routes/translate.js';
 import { expertPublicRoutes, expertRoutes, memberExpertRoutes } from './routes/experts.js';
 import { networkRoutes } from './routes/network.js';
 import { bootstrapAdmin } from './services/bootstrap.js';
@@ -113,6 +114,7 @@ await app.register(networkRoutes);
 await app.register(messageRoutes);
 await app.register(memberMessageRoutes);
 await app.register(expertRoutes);
+await app.register(translateRoutes);
 await app.register(expertPublicRoutes);
 await app.register(memberExpertRoutes);
 

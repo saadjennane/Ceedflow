@@ -20,6 +20,7 @@ import { DropRow, Grip, moved, nudged, useDragging, type Dragging } from '../../
 import { AccessTemplate, Template } from './Template';
 import { OwedList } from '../../member/OwedItems';
 import { TemplateSetting } from '../../../ui/TemplateSetting';
+import { FormLanguages } from '../../../ui/FormLanguages';
 import { ShowIfBadge, ShowIfSetting } from '../../../ui/ShowIfSetting';
 
 /* Three sides to set up, so three tabs: when the list is open, what is on it,
@@ -111,6 +112,12 @@ export function DeliverableSetup({
     <>
       {/* Above the list, because that is where it sits on their page: it is the
           sentence they read before the first item, not a separate setting. */}
+      <FormLanguages
+        value={{ languages: config.languages, baseLang: config.baseLang, texts: config.texts, fields: config.items }}
+        onChange={(next) => patch({ languages: next.languages, baseLang: next.baseLang, texts: next.texts, items: next.fields as DeliverableItem[] })}
+        extra={{ intro: config.intro }}
+        extraLabels={{ intro: 'Above the list' }}
+      />
       <TextField
         label="What they read above the list"
         value={config.intro}

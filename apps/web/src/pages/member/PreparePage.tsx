@@ -6,7 +6,8 @@
  * beforehand and may correct it; once locked, the startup reads the corrected
  * version without changing it.
  */
-import { type FormField, type FormPage } from '@ceed/shared';
+import { dirOf, localField, localPage, type FormField, type FormLang, type FormPage } from '@ceed/shared';
+import { LangPicker, useFormLang } from '../../ui/LangPicker';
 import { useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../lib/api';
@@ -34,6 +35,9 @@ interface Prepare {
   asStaff?: boolean;
   prep: {
     pages: { page: FormPage; fields: FormField[] }[];
+    languages?: FormLang[];
+    baseLang?: FormLang;
+    texts?: Partial<Record<FormLang, Record<string, string>>>;
     answers: Record<string, unknown>;
     locked: boolean;
     submittedAt: string | null;
@@ -53,6 +57,8 @@ export function PreparePage() {
     `${meetingId}:${blockId}:${candidateId}`,
   );
   const navigate = useNavigate();
+  const prepLangs = page.data?.prep;
+  const [flang, setFlang] = useFormLang(prepLangs ? { languages: prepLangs.languages ?? [], baseLang: prepLangs.baseLang ?? 'fr' } : null);
   /* Les questions reliées à la fiche : ce qu'elle en dit déjà, tant que rien n'est écrit. */
   const linked = (page.data?.prep?.pages ?? []).flatMap((p) => p.fields).filter((f) => f.fromProfile);
   const sheet = useAsync(
@@ -152,9 +158,17 @@ export function PreparePage() {
                 : 'Your interlocutor reads it before the session. You can change it until it is locked.'}
               {prep.editedByName && ` Updated by ${prep.editedByName}.`}
             </p>
+            <LangPicker languages={prep.languages ?? []} value={flang} onChange={setFlang} />
+            <div dir={dirOf(flang)} lang={flang}>
             <PrepForm
               key={`${prep.submittedAt}-${prep.locked}-${Object.keys(sheet.data ?? {}).length}`}
-              pages={prep.pages}
+              pages={
+                /* Lue dans sa langue : les questions traduites, les réponses gardées telles quelles. */
+                prep.pages.map(({ page: pg, fields }) => ({
+                  page: localPage(pg, flang, prep.baseLang ?? 'fr'),
+                  fields: fields.map((f) => localField(f, flang, prep.baseLang ?? 'fr')),
+                }))
+              }
               answers={{ ...(sheet.data ?? {}), ...prep.answers }}
               readOnly={prep.locked || !!data.asStaff}
               saveLabel="Save draft"
@@ -164,6 +178,7 @@ export function PreparePage() {
                 page.set(await api.put<Prepare>(`/api/me/prepare/${meetingId}`, { answers, submit: send }));
               }}
             />
+            </div>
           </section>
         )}
       </div>

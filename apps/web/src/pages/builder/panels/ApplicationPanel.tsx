@@ -6,6 +6,9 @@ import {
   type ApplicationConfig,
   type Block,
   type Candidate,
+  langsOf,
+  pickLang,
+  type FormLang,
 } from '@ceed/shared';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
@@ -15,8 +18,10 @@ import { DateField, TagField, TextArea } from '../../../ui/Field';
 import { Icon } from '../../../ui/Icon';
 import { AccessTemplate, Template } from './Template';
 import { Modal, useToast } from '../../../ui/Overlays';
-import { ApplyCard, formShape, type PublicForm } from '../../../ui/ApplyCard';
+import { ApplyCard, formShape, localForm, type PublicForm } from '../../../ui/ApplyCard';
+import { LangPicker } from '../../../ui/LangPicker';
 import { QuestionsEditor } from '../../../ui/QuestionsEditor';
+import { FormLanguages } from '../../../ui/FormLanguages';
 
 /* ------------------------------------------------------------------ */
 /* Setup                                                               */
@@ -147,6 +152,23 @@ export function ApplicationSetup({
       )}
 
       {tab === 'Form' && (
+        <>
+        <FormLanguages
+          value={config}
+          onChange={(next) => patch({ languages: next.languages, baseLang: next.baseLang, texts: next.texts, fields: next.fields, pages: next.pages })}
+          extra={{
+            intro: config.intro,
+            confirmation: config.confirmation,
+            closedMessage: config.closedMessage,
+            ...Object.fromEntries(config.eligibility.criteria.map((c) => [`criterion:${c.id}`, c.label])),
+          }}
+          extraLabels={{
+            intro: 'Introduction',
+            confirmation: 'Message after submitting',
+            closedMessage: 'What a latecomer is told',
+            ...Object.fromEntries(config.eligibility.criteria.map((c) => [`criterion:${c.id}`, 'Eligibility'])),
+          }}
+        />
         <QuestionsEditor
           value={config}
           onChange={patch}
@@ -157,6 +179,7 @@ export function ApplicationSetup({
           profileLink
           columnToggle
         />
+        </>
       )}
 
     </>
@@ -522,6 +545,7 @@ function FormPreview({ block, config }: { block: Block; config: ApplicationConfi
   const [ticked, setTicked] = useState<string[]>([]);
   const [heardFrom, setHeardFrom] = useState('');
   const [step, setStep] = useState(0);
+  const [lang, setLang] = useState<FormLang>(config.baseLang);
 
   const context = useAsync(
     async () => (open ? api.get<PublicForm>(`/api/blocks/${block.id}/form-preview`) : null),
@@ -538,16 +562,23 @@ function FormPreview({ block, config }: { block: Block; config: ApplicationConfi
   };
 
   /* Le décor du serveur, les questions du brouillon. */
-  const data: PublicForm | null = context.data && {
+  const drafted: PublicForm | null = context.data && {
     ...context.data,
+    languages: langsOf(config),
+    baseLang: config.baseLang,
+    texts: config.texts,
     intro: config.intro,
     eligibility: config.eligibility,
     layout: config.layout,
     pages: formPages(config).map(({ page, fields }) => ({ ...page, fields })),
     closesAt: config.closesAt || null,
+    closedMessage: config.closedMessage,
     state: 'open',
   };
-  const shape = data ? formShape(data, ticked) : null;
+  /* L'aperçu se lit dans chaque langue, comme la vraie page. */
+  const shown = drafted ? pickLang({ languages: drafted.languages, baseLang: drafted.baseLang }, lang) : config.baseLang;
+  const data = drafted ? localForm(drafted, shown) : null;
+  const shape = data ? formShape(data, ticked, shown) : null;
   const last = !shape?.paged || step === shape.steps.length - 1;
 
   return (
@@ -577,6 +608,8 @@ function FormPreview({ block, config }: { block: Block; config: ApplicationConfi
           ) : (
             <ApplyCard
               data={data}
+              lang={shown}
+              langPicker={<LangPicker languages={drafted!.languages} value={shown} onChange={setLang} />}
               values={values}
               errors={{}}
               ticked={ticked}

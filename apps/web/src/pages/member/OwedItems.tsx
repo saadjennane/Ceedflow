@@ -8,8 +8,14 @@ import {
   type DeliverableItem,
   itemsShown,
   requiredShown,
+  dirOf,
+  langsOf,
+  localField,
+  localText,
+  type FormField,
 } from '@ceed/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { LangPicker, useFormLang } from '../../ui/LangPicker';
 import { useLang } from '../../lib/lang';
 import { ApiError, api } from '../../lib/api';
 import { forget, remember, stranded } from './drafts';
@@ -152,7 +158,7 @@ export function OwedItems({
  * would be a preview of nothing.
  */
 export function OwedList({
-  ask,
+  ask: rawAsk,
   orgName,
   onSave,
   candidateId,
@@ -174,6 +180,21 @@ export function OwedList({
 }) {
   const [showing, setShowing] = useState(startOpen);
   const { t } = useLang();
+  /* La langue où se lit la liste, quand elle en offre plusieurs : les pièces
+     traduites, leurs identifiants et leurs valeurs intacts. */
+  const langs = { languages: langsOf(rawAsk.config), baseLang: rawAsk.config.baseLang ?? 'fr' };
+  const [flang, setFlang] = useFormLang(langs);
+  const ask = useMemo(() => {
+    if (flang === langs.baseLang) return rawAsk;
+    const local = <F extends DeliverableItem | FormField>(f: F): F => {
+      const done = localField(f, flang, langs.baseLang);
+      return 'fields' in done && Array.isArray(done.fields) ? { ...done, fields: done.fields.map(local) } : done;
+    };
+    return {
+      ...rawAsk,
+      config: { ...rawAsk.config, intro: localText(rawAsk.config, 'intro', rawAsk.config.intro, flang), items: rawAsk.config.items.map(local) },
+    };
+  }, [rawAsk, flang, langs.baseLang]);
   /**
    * Ce qu'on vient de taper, qui gagne sur ce que le serveur renvoie.
    *
@@ -365,7 +386,8 @@ export function OwedList({
       </button>
 
       {showing && (
-        <>
+        <div dir={dirOf(flang)} lang={flang} className="stack" style={{ gap: 12 }}>
+        <LangPicker languages={langs.languages} value={flang} onChange={setFlang} />
 
       {/* Shut: what was sent stays readable, and nothing invites a change the
           server would refuse. */}
@@ -481,7 +503,7 @@ export function OwedList({
           {t('owed.kept')}
         </p>
       )}
-        </>
+        </div>
       )}
     </section>
   );

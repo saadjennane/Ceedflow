@@ -6,23 +6,30 @@
 import {
   EXPERT_CORE_LABEL,
   EXPERT_CORE_KEYS,
+  FORM_LANGS,
+  FORM_LANG_NAME,
   FIELD_TYPES,
+  FIELD_TYPE_LABEL,
+  EXPERT_WELCOME_VARIABLES,
+  idOf,
+  type FieldType,
+  type FormField,
   type ExpertDetail,
   type ExpertForm,
   type ExpertRow,
   type ExpertSkill,
 } from '@ceed/shared';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from '../../lib/account';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useAsync } from '../../lib/useAsync';
-import { TextArea, TextField } from '../../ui/Field';
+import { TagField, TextArea, TextField } from '../../ui/Field';
 import { Icon } from '../../ui/Icon';
 import { ConfirmDialog, Drawer, Modal, useToast } from '../../ui/Overlays';
-import { QuestionsEditor } from '../../ui/QuestionsEditor';
 import { SearchBox } from '../../ui/SearchBox';
+import { FormLanguages } from '../../ui/FormLanguages';
 import { PeoplePicker } from '../directory/PeoplePicker';
 import { ExpertAvatar } from '../../ui/ExpertAvatar';
 import { ContactsReport } from './ContactsReport';
@@ -48,7 +55,12 @@ export function ExpertsPage() {
   const [editingForm, setEditingForm] = useState(false);
   const toast = useToast();
 
-  const all = experts.data ?? [];
+  /* Filtrer par la langue de l'inscription, quand le formulaire en offre plusieurs. */
+  const formBase = settings.data?.form.baseLang ?? 'fr';
+  const langOf = (x: ExpertRow) => x.lang || formBase;
+  const multilingual = (settings.data?.form.languages ?? []).some((l) => l !== formBase) || (experts.data ?? []).some((x) => x.lang && x.lang !== formBase);
+  const [langFilter, setLangFilter] = useState('');
+  const all = (experts.data ?? []).filter((x) => !langFilter || langOf(x) === langFilter);
   const pending = all.filter((x) => x.status === 'pending');
   const reload = () => {
     experts.reload();
@@ -104,6 +116,21 @@ export function ExpertsPage() {
         ))}
       </nav>
       <div className="page stack" style={{ gap: 14, maxWidth: 1100 }}>
+        {multilingual && tab !== 'contacts' && (
+          <div className="row" style={{ gap: 8 }}>
+            <span className="faint" style={{ fontSize: 12.5 }}>Signed up in</span>
+            <div className="seg" role="group" aria-label="Language">
+              <button className={!langFilter ? 'on' : ''} onClick={() => setLangFilter('')}>
+                All
+              </button>
+              {FORM_LANGS.map((l) => (
+                <button key={l} className={langFilter === l ? 'on' : ''} onClick={() => setLangFilter(l)}>
+                  {FORM_LANG_NAME[l]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {experts.loading ? (
           <div className="faint">Loading…</div>
         ) : experts.error ? (
@@ -135,6 +162,7 @@ export function ExpertsPage() {
       {editingForm && settings.data && (
         <FormDrawer
           settings={settings.data}
+          skills={skills.data ?? []}
           onClose={() => setEditingForm(false)}
           onSaved={() => settings.reload()}
         />
@@ -861,7 +889,126 @@ function SkillsModal({ onClose, onChanged }: { onClose: () => void; onChanged: (
 /* The sign-up form                                                     */
 /* ------------------------------------------------------------------ */
 
-function FormDrawer({ settings, onClose, onSaved }: { settings: { token: string; form: ExpertForm }; onClose: () => void; onSaved: () => void }) {
+/**
+ * La question des domaines de compétence, telle que l'expert la voit : un choix
+ * multiple sur la liste du centre, et « Autre », à rédiger. Les choix sont la
+ * liste des compétences : les modifier ici, c'est la modifier partout, tout de
+ * suite.
+ */
+function SkillChoices({ label, other, onOther }: { label: string; other: boolean; onOther: (v: boolean) => void }) {
+  const skills = useAsync(() => api.get<ExpertSkill[]>('/api/experts/skills'), 'expert-skills-form');
+  const [word, setWord] = useState('');
+  const [renaming, setRenaming] = useState<{ id: string; label: string } | null>(null);
+  const toast = useToast();
+  const official = (skills.data ?? []).filter((s) => s.official);
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      skills.reload();
+    } catch (err) {
+      toast((err as Error).message, true);
+    }
+  };
+  const add = () => {
+    if (!word.trim()) return;
+    void run(() => api.post('/api/experts/skills', { label: word })).then(() => setWord(''));
+  };
+
+  return (
+    <div className="rowcard card-pad stack" style={{ gap: 10 }}>
+      <div className="row" style={{ gap: 8 }}>
+        <strong style={{ flex: 1 }}>{label}</strong>
+        <span className="badge info">Multiple choice</span>
+      </div>
+      <div className="help" style={{ marginTop: -4 }}>The choices are your skills list — changes here are saved at once, and apply to every expert.</div>
+      {skills.loading ? (
+        <div className="faint">Loading…</div>
+      ) : (
+        <ul className="xp-skilllist">
+          {official.map((s) => (
+            <li key={s.id} className="xp-skillrow">
+              <input type="checkbox" disabled aria-hidden />
+              {renaming?.id === s.id ? (
+                <input
+                  className="input"
+                  autoFocus
+                  value={renaming.label}
+                  onChange={(e) => setRenaming({ id: s.id, label: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void run(() => api.patch(`/api/experts/skills/${s.id}`, { label: renaming.label })).then(() => setRenaming(null));
+                    if (e.key === 'Escape') setRenaming(null);
+                  }}
+                  onBlur={() => setRenaming(null)}
+                />
+              ) : (
+                <span className="xp-skillrow-label" onDoubleClick={() => setRenaming({ id: s.id, label: s.label })}>
+                  {s.label}
+                </span>
+              )}
+              <button className="btn ghost icon sm" aria-label="Rename" onClick={() => setRenaming({ id: s.id, label: s.label })}>
+                <Icon name="edit" size={13} />
+              </button>
+              <button
+                className="btn ghost icon sm"
+                aria-label="Remove"
+                title={s.count ? `${s.count} expert(s) have it — use Skills to merge it instead` : 'Remove'}
+                onClick={() => run(() => api.del(`/api/experts/skills/${s.id}`))}
+              >
+                <Icon name="x" size={13} />
+              </button>
+            </li>
+          ))}
+          {other && (
+            <li className="xp-skillrow">
+              <input type="checkbox" disabled aria-hidden />
+              <span className="xp-skillrow-label">
+                Other… <span className="faint">— the expert writes their own</span>
+              </span>
+            </li>
+          )}
+        </ul>
+      )}
+      <div className="row" style={{ gap: 6 }}>
+        <input className="input" placeholder="Add a choice" value={word} onChange={(e) => setWord(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <button className="btn sm" disabled={!word.trim()} onClick={add}>
+          <Icon name="plus" size={13} /> Add
+        </button>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={other} onChange={(e) => onOther(e.target.checked)} />
+        <span>
+          Offer “Other”, with their own words
+          <div className="hint">What they write waits in Skills, where you keep it in the list or merge it into another.</div>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+const CORE_KIND: Record<string, string> = {
+  firstName: 'Short answer',
+  lastName: 'Short answer',
+  jobTitle: 'Short answer',
+  company: 'Short answer',
+  email: 'Email',
+  phone: 'Phone',
+  linkedin: 'Link',
+  skills: 'Multiple choice',
+  bio: 'Long answer',
+  consent: 'Checkbox',
+};
+
+function FormDrawer({
+  settings,
+  skills,
+  onClose,
+  onSaved,
+}: {
+  settings: { token: string; form: ExpertForm };
+  skills: ExpertSkill[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const [form, setForm] = useState<ExpertForm>(settings.form);
   const [token, setToken] = useState(settings.token);
   const [saving, setSaving] = useState(false);
@@ -939,15 +1086,17 @@ function FormDrawer({ settings, onClose, onSaved }: { settings: { token: string;
           <div className="field">
             <label>Questions</label>
             <div className="help">
-              Rename any question, choose whether it is asked and whether it is required. An empty label keeps the default
-              one, in French or English depending on who fills it in. The areas of expertise are your Skills list.
+              One line per question: rename it, choose its kind, whether it is asked and whether it is required. An empty
+              label keeps the default one, in the language of whoever fills it in.
             </div>
             <table className="data xp-core">
               <thead>
                 <tr>
                   <th>Question</th>
+                  <th>Kind</th>
                   <th>Asked</th>
                   <th>Required</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -965,17 +1114,80 @@ function FormDrawer({ settings, onClose, onSaved }: { settings: { token: string;
                           aria-label={`Label of ${EXPERT_CORE_LABEL[key].en}`}
                         />
                       </td>
+                      <td className="faint">{CORE_KIND[key]}</td>
                       <td>
                         <input type="checkbox" checked={rule.shown} onChange={(e) => put({ shown: e.target.checked, required: e.target.checked && rule.required })} aria-label={`Ask ${EXPERT_CORE_LABEL[key].en}`} />
                       </td>
                       <td>
                         <input type="checkbox" checked={rule.required} disabled={!rule.shown} onChange={(e) => put({ required: e.target.checked })} aria-label={`Require ${EXPERT_CORE_LABEL[key].en}`} />
                       </td>
+                      <td />
                     </tr>
+                  );
+                })}
+                {form.fields.map((f) => {
+                  const put = (partial: Partial<FormField>) => setForm({ ...form, fields: form.fields.map((x) => (x.id === f.id ? { ...x, ...partial } : x)) });
+                  const choices = f.type === 'select' || f.type === 'multiselect';
+                  return (
+                    <Fragment key={f.id}>
+                      <tr className={choices ? 'xp-core-has-choices' : undefined}>
+                        <td>
+                          <input className="input" value={f.label} placeholder="Your question" onChange={(e) => put({ label: e.target.value })} aria-label="Question" autoFocus={!f.label} />
+                        </td>
+                        <td>
+                          <select
+                            className="input"
+                            value={f.type}
+                            onChange={(e) => {
+                              const type = e.target.value as FieldType;
+                              put({ type, options: type === 'select' || type === 'multiselect' ? (f.options.length ? f.options : ['Choice 1']) : [] });
+                            }}
+                            aria-label="Kind"
+                          >
+                            {FIELD_TYPES.filter((t) => t !== 'file').map((t) => (
+                              <option key={t} value={t}>
+                                {FIELD_TYPE_LABEL[t]}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <input type="checkbox" checked disabled aria-label="Asked" />
+                        </td>
+                        <td>
+                          <input type="checkbox" checked={f.required} onChange={(e) => put({ required: e.target.checked })} aria-label="Required" />
+                        </td>
+                        <td>
+                          <button className="btn ghost icon sm" aria-label="Delete question" onClick={() => setForm({ ...form, fields: form.fields.filter((x) => x.id !== f.id) })}>
+                            <Icon name="trash" size={13} />
+                          </button>
+                        </td>
+                      </tr>
+                      {choices && (
+                        <tr className="xp-core-choices">
+                          <td colSpan={5}>
+                            <TagField label="Choices" values={f.options} onChange={(options) => put({ options })} placeholder="Type a choice and press Enter" />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
             </table>
+            <button
+              className="btn sm"
+              style={{ marginTop: 8, alignSelf: 'flex-start' }}
+              onClick={() =>
+                setForm({
+                  ...form,
+                  layout: 'single',
+                  fields: [...form.fields, { id: idOf.field(), type: 'short_text', label: '', help: '', required: false, options: [], showInTable: false, pageId: '' }],
+                })
+              }
+            >
+              <Icon name="plus" size={13} /> Add question
+            </button>
             {/* Ce que retirer une question coûte, dit au moment où on la retire. */}
             {(!form.core.email.shown || !form.core.email.required) && (
               <div className="callout warn" style={{ marginTop: 8 }}>
@@ -1000,11 +1212,50 @@ function FormDrawer({ settings, onClose, onSaved }: { settings: { token: string;
             )}
           </div>
 
-          <QuestionsEditor
-            value={{ layout: form.layout, pages: form.pages, fields: form.fields }}
-            onChange={(partial) => setForm({ ...form, ...partial })}
-            emptyText="No question of your own yet. Add one to ask anything else."
-            types={FIELD_TYPES.filter((t) => t !== 'file')}
+          {form.core.skills.shown && (
+            <SkillChoices other={form.skillsOther} onOther={(v) => setForm({ ...form, skillsOther: v })} label={form.core.skills.label || EXPERT_CORE_LABEL.skills.fr} />
+          )}
+
+          {/* Les langues : les textes du formulaire, ses questions de base comme les siennes, et la liste des compétences. */}
+          <FormLanguages
+            value={form}
+            onChange={setForm}
+            extra={{
+              title: form.title,
+              intro: form.intro,
+              thanks: form.thanks,
+              ...Object.fromEntries(
+                EXPERT_CORE_KEYS.filter((k) => form.core[k].shown).map((k) => [`core:${k}`, form.core[k].label.trim() || EXPERT_CORE_LABEL[k][form.baseLang]]),
+              ),
+              ...(form.core.skills.shown ? Object.fromEntries(skills.filter((x) => x.official).map((x) => [`skill:${x.id}`, x.label])) : {}),
+            }}
+            extraLabels={{
+              title: 'Title',
+              intro: 'Introduction',
+              thanks: 'After sending',
+              ...Object.fromEntries(EXPERT_CORE_KEYS.map((k) => [`core:${k}`, 'Question'])),
+              ...Object.fromEntries(skills.map((x) => [`skill:${x.id}`, 'Area of expertise'])),
+            }}
+          />
+
+          <h3 className="section-title" style={{ marginBottom: -6 }}>Messages</h3>
+          <TextArea
+            label="After sending"
+            help="What the expert reads on screen once the form is sent."
+            value={form.thanks}
+            onChange={(v) => setForm({ ...form, thanks: v })}
+          />
+          <TextField
+            label="Approval email — subject"
+            value={form.welcome.subject}
+            onChange={(v) => setForm({ ...form, welcome: { ...form.welcome, subject: v } })}
+          />
+          <TextArea
+            label="Approval email — text"
+            rows={10}
+            help={`Sent once, when the team approves them. Fills in: ${EXPERT_WELCOME_VARIABLES.map((v) => `{{${v.name}}} ${v.label.toLowerCase()}`).join(' · ')}.`}
+            value={form.welcome.body}
+            onChange={(v) => setForm({ ...form, welcome: { ...form.welcome, body: v } })}
           />
         </div>
       </Drawer>

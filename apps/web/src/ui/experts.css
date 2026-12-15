@@ -302,3 +302,37 @@
 .xp-core-off .input {
   opacity: 0.55;
 }
+.xp-core select.input {
+  height: 32px;
+  font-size: 12.5px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.xp-core td:nth-child(2),
+.xp-core th:nth-child(2) {
+  width: 150px;
+  text-align: left;
+  font-size: 12.5px;
+}
+.xp-core td:last-child,
+.xp-core th:last-child {
+  width: 40px;
+}
+.xp-core-has-choices td {
+  border-bottom: 0;
+}
+.xp-core-choices td {
+  text-align: left !important;
+  width: auto !important;
+  padding-top: 0;
+}
+.xp-core-choices .field {
+  margin: 0;
+}
+
+/* Les traductions d'un formulaire : l'original, et la langue. */
+.xp-translate td {
+  vertical-align: top;
+  width: 50%;
+  font-size: 13px;
+}

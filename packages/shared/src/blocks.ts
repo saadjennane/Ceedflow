@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { contactProblem, type ContactProblem } from './contact.js';
+import { fieldI18nMapSchema, formLangFields, pageI18nMapSchema } from './formLang.js';
 
 /**
  * Block types. Only the five recruitment-and-selection types are implemented;
@@ -205,6 +206,8 @@ export const formFieldSchema = z.object({
   templateFormatOnly: z.boolean().optional(),
   /** Affichée seulement si une question d'avant a telle réponse. Sans règle : toujours. */
   showIf: showIfSchema.optional(),
+  /** Ses traductions, langue par langue. Les réponses, elles, restent dans la langue principale. */
+  i18n: fieldI18nMapSchema,
 });
 
 const blankAnswer = (value: unknown): boolean =>
@@ -323,6 +326,7 @@ export const formPageSchema = z.object({
   id: z.string(),
   name: z.string().min(1),
   intro: z.string().default(''),
+  i18n: pageI18nMapSchema,
 });
 
 export type FormPage = z.infer<typeof formPageSchema>;
@@ -695,6 +699,8 @@ L'équipe CEED`;
 
 export const applicationConfigSchema = z.object({
   ...brickWindowFields,
+  /** Les langues où le formulaire se lit. */
+  ...formLangFields,
   /** What somebody arriving late is told. Empty falls back to a plain sentence. */
   closedMessage: z.string().default(''),
   intro: z.string().default(''),
@@ -1605,6 +1611,7 @@ L'équipe CEED`;
 
 export const deliverableConfigSchema = z.object({
   ...brickWindowFields,
+  ...formLangFields,
   /** What the startups are told when they open their list. */
   intro: z.string().default(''),
   items: z.array(deliverableItemSchema).default([]),
@@ -1978,6 +1985,7 @@ export const oneToOneConfigSchema = z.object({
   prep: z
     .object({
       enabled: z.boolean().default(false),
+      ...formLangFields,
       layout: z.enum(['single', 'paged']).default('single'),
       pages: z.array(formPageSchema).default([]),
       fields: z.array(formFieldSchema).default([]),

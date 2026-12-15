@@ -12,6 +12,9 @@
  */
 import {
   DEFAULT_EXPERT_SKILLS,
+  langsOf,
+  pickLang,
+  fillTemplate,
   EXPERT_TEXT_KEYS,
   type ExpertTextKey,
   blockStatus,
@@ -209,7 +212,7 @@ const ROW = `
          coalesce(r.phones, case when x.phone = '' then '[]'::jsonb else jsonb_build_array(x.phone) end) as phones,
          coalesce(nullif(r.linkedin, ''), x.linkedin, '') as linkedin,
          r.logo_upload_id as "logoUploadId", x.status, x.source, x.job_title as "jobTitle", x.company, x.bio,
-         x.share_contact as "shareContact", x.submitted_at as "submittedAt", x.reviewed_by_name as "reviewedByName",
+         x.share_contact as "shareContact", x.lang, x.submitted_at as "submittedAt", x.reviewed_by_name as "reviewedByName",
          x.reviewed_at as "reviewedAt", x.created_at as "createdAt",
          (select count(distinct coalesce(c.org_id, c.by_id))::int from expert_contacts c where c.expert_id = x.id) as contacts,
          exists (select 1 from accounts a where a.record_id = x.record_id and a.disabled_at is null) as "hasAccount",
@@ -448,24 +451,21 @@ async function welcome(centerId: string, recordId: string): Promise<void> {
   const email = record?.email?.trim();
   if (!record || !email) return;
   const center = await getCenter(centerId);
+  const { form } = await settingsOf(centerId);
   await inCenter(centerId, async () => {
-    const access = await accessFor(recordId);
+    const values = {
+      prenom: record.firstName || record.name,
+      nom: record.name,
+      centre: center?.name ?? 'CEED',
+      acces: await accessFor(recordId),
+    };
     await post({
       kind: 'expert_welcome',
       to: email,
       toName: record.name,
       recordId,
-      subject: `Bienvenue dans le réseau des experts ${center?.name ?? 'CEED'}`,
-      body: [
-        `Bonjour ${record.firstName || record.name},`,
-        '',
-        `Votre inscription au réseau des experts ${center?.name ?? 'CEED'} est validée — merci de partager votre expertise avec nos startups.`,
-        '',
-        'Les startups des programmes où vous êtes proposé pourront vous contacter, par les moyens que vous avez acceptés ou par la messagerie de la plateforme.',
-        ...(access ? ['', access] : []),
-        '',
-        `L’équipe ${center?.name ?? 'CEED'}`,
-      ].join('\n'),
+      subject: fillTemplate(form.welcome.subject, values),
+      body: fillTemplate(form.welcome.body, values),
     });
   });
 }
@@ -529,7 +529,7 @@ export async function joinExperts(joinToken: string, input: ExpertJoinInput): Pr
   /* Sans case à cocher, rien n'est partagé : le consentement ne se suppose pas. */
   const shareContact = form.core.consent.shown && input.shareContact;
   const skillIds = skills.shown ? input.skillIds : [];
-  const otherSkills = skills.shown ? input.otherSkills : [];
+  const otherSkills = skills.shown && form.skillsOther ? input.otherSkills : [];
 
   const known = email ? await dir.findByEmail('person', email) : null;
   /* La demande déjà là : sur la même fiche, ou, sans fiche encore, sur le même email. */
@@ -542,24 +542,26 @@ export async function joinExperts(joinToken: string, input: ExpertJoinInput): Pr
 
   const labels = Object.fromEntries(form.fields.map((f) => [f.id, { label: f.label, type: f.type }]));
   const stored = { ...Object.fromEntries(Object.entries(answers).filter(([k]) => k in labels)), __labels: labels };
+  const lang = langsOf(form).length > 1 ? pickLang(form, input.lang) : '';
   const values = [
+    lang,
     known?.id ?? null, shown('firstName'), shown('lastName'), email, shown('phone'), shown('linkedin'),
     shown('jobTitle'), shown('company'), shown('bio'), shareContact, stored,
   ];
   const id = existing?.id ?? newId('xpt');
   if (existing) {
     await all(
-      `update experts set record_id = coalesce(record_id, $2), first_name = $3, last_name = $4, email = $5, phone = $6, linkedin = $7,
-         job_title = $8, company = $9, bio = $10, share_contact = $11, answers = $12::jsonb,
+      `update experts set lang = $2, record_id = coalesce(record_id, $3), first_name = $4, last_name = $5, email = $6, phone = $7, linkedin = $8,
+         job_title = $9, company = $10, bio = $11, share_contact = $12, answers = $13::jsonb,
          status = 'pending', source = 'form', submitted_at = now(), reviewed_by = null, reviewed_by_name = '', reviewed_at = null, updated_at = now()
        where id = $1`,
       [id, ...values],
     );
   } else {
     await all(
-      `insert into experts (id, center_id, record_id, first_name, last_name, email, phone, linkedin, job_title, company, bio, share_contact, answers,
+      `insert into experts (id, center_id, lang, record_id, first_name, last_name, email, phone, linkedin, job_title, company, bio, share_contact, answers,
          status, source, submitted_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, 'pending', 'form', now())`,
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, 'pending', 'form', now())`,
       [id, centerId, ...values],
     );
   }

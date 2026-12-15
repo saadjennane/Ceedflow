@@ -3,15 +3,28 @@
  * expert remplit, l'équipe relit et valide — c'est à ce moment-là que son
  * compte s'ouvre.
  */
-import { EXPERT_TEXT_KEYS, expertCoreLabel, formPages, shownFieldIds, type ExpertCoreKey, type ExpertForm, type ExpertTextKey } from '@ceed/shared';
+import {
+  EXPERT_TEXT_KEYS,
+  EXPERT_THANKS,
+  dirOf,
+  expertCoreLabel,
+  formPages,
+  langsOf,
+  localField,
+  localText,
+  shownFieldIds,
+  type ExpertCoreKey,
+  type ExpertForm,
+  type ExpertTextKey,
+  type FormLang,
+} from '@ceed/shared';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
-import { LangProvider, useLang } from '../lib/lang';
 import { useAsync } from '../lib/useAsync';
 import { FormFieldInput } from '../ui/FormField';
 import { Icon } from '../ui/Icon';
-import { LangSwitch, useSay } from '../ui/Say';
+import { LangPicker, say3, useFormLang } from '../ui/LangPicker';
 import '../ui/builder.css';
 import '../ui/experts.css';
 
@@ -23,16 +36,12 @@ interface PublicExpertForm {
 }
 
 export function ExpertJoinPage() {
-  return (
-    <LangProvider>
-      <Join />
-    </LangProvider>
-  );
+  return <Join />;
 }
 
-function Card({ children }: { children: React.ReactNode }) {
+function Card({ children, lang = 'fr' }: { children: React.ReactNode; lang?: FormLang }) {
   return (
-    <div className="public">
+    <div className="public" dir={dirOf(lang)} lang={lang}>
       <div className="public-card">
         <div className="public-top" />
         <div className="public-body stack" style={{ gap: 14 }}>
@@ -45,9 +54,10 @@ function Card({ children }: { children: React.ReactNode }) {
 
 function Join() {
   const { token = '' } = useParams();
-  const say = useSay();
-  const { lang } = useLang();
   const page = useAsync(() => api.get<PublicExpertForm>(`/api/public/experts/${token}`), token);
+  const raw = page.data?.form;
+  const [lang, setLang] = useFormLang(raw ? { languages: langsOf(raw), baseLang: raw.baseLang } : null);
+  const say = say3(lang);
   const [core, setCore] = useState({ firstName: '', lastName: '', email: '', jobTitle: '', company: '', phone: '', linkedin: '', bio: '' });
   const [skillIds, setSkillIds] = useState<string[]>([]);
   const [others, setOthers] = useState<string[]>([]);
@@ -62,42 +72,45 @@ function Join() {
   if (page.loading) {
     return (
       <Card>
-        <div className="faint">{say('Chargement…', 'Loading…')}</div>
+        <div className="faint">{say('Chargement…', 'Loading…', 'جارٍ التحميل…')}</div>
       </Card>
     );
   }
   if (page.error || !page.data) {
     return (
       <Card>
-        <LangSwitch />
-        <h1>{say('Ce lien ne fonctionne plus', 'This link no longer works')}</h1>
-        <p className="public-intro">{say('Demandez le lien à jour à l’équipe CEED.', 'Ask the CEED team for the current one.')}</p>
+        <h1>{say('Ce lien ne fonctionne plus', 'This link no longer works', 'هذا الرابط لم يعد يعمل')}</h1>
+        <p className="public-intro">{say('Demandez le lien à jour à l’équipe CEED.', 'Ask the CEED team for the current one.', 'اطلب الرابط الحالي من فريق CEED.')}</p>
       </Card>
     );
   }
-  const { form, skills, centerName } = page.data;
+  const { form, centerName } = page.data;
+  const base = form.baseLang;
+  const t = (key: string, text: string) => localText(form, key, text, lang);
+  const skills = page.data.skills.map((s) => ({ ...s, label: t(`skill:${s.id}`, s.label) }));
+  const fields = form.fields.map((f) => localField(f, lang, base));
+  const picker = <LangPicker languages={langsOf(form)} value={lang} onChange={setLang} />;
 
   if (done) {
     return (
-      <Card>
-        <LangSwitch />
-        <h1>{done === 'already' ? say('Vous êtes déjà dans le réseau', 'You are already in the network') : say('Merci !', 'Thank you!')}</h1>
+      <Card lang={lang}>
+        <h1>{done === 'already' ? say('Vous êtes déjà dans le réseau', 'You are already in the network', 'أنت بالفعل ضمن الشبكة') : say('Merci !', 'Thank you!', 'شكرًا!')}</h1>
         <div className="callout">
           <Icon name="check" size={15} />
           <div>
             {done === 'already'
-              ? say(`Votre profil fait déjà partie du réseau des experts ${centerName}.`, `Your profile is already part of the ${centerName} expert network.`)
-              : say(
-                  `Votre inscription est bien reçue. L’équipe ${centerName} la relit, et vous écrit dès qu’elle est validée.`,
-                  `Your sign-up has been received. The ${centerName} team will review it and write to you once it is approved.`,
-                )}
+              ? say(`Votre profil fait déjà partie du réseau des experts ${centerName}.`, `Your profile is already part of the ${centerName} expert network.`, `ملفك جزء بالفعل من شبكة خبراء ${centerName}.`)
+              : /* Le message du centre, traduit ; le message par défaut, dans la langue choisie. */
+                form.thanks.trim() && (lang === base || form.texts?.[lang]?.thanks || form.thanks.trim() !== EXPERT_THANKS)
+                ? <span style={{ whiteSpace: 'pre-wrap' }}>{t('thanks', form.thanks)}</span>
+                : say(EXPERT_THANKS, `Your sign-up has been received. The ${centerName} team will review it and write to you once it is approved.`, `تم استلام تسجيلك. سيراجعه فريق ${centerName} ويراسلك فور الموافقة عليه.`)}
           </div>
         </div>
       </Card>
     );
   }
 
-  const label = (key: ExpertCoreKey) => expertCoreLabel(form, key, lang === 'fr' ? 'fr' : 'en');
+  const label = (key: ExpertCoreKey) => expertCoreLabel(form, key, lang);
   const on = (key: ExpertCoreKey) => form.core[key].shown;
   const shown = shownFieldIds(form.fields, answers);
   const put = (key: keyof typeof core, value: string) => setCore((c) => ({ ...c, [key]: value }));
@@ -109,11 +122,11 @@ function Join() {
 
   const send = async () => {
     const problems: Record<string, string> = {};
-    const required = say('Obligatoire.', 'Required.');
+    const required = say('Obligatoire.', 'Required.', 'مطلوب.');
     for (const key of EXPERT_TEXT_KEYS) if (on(key) && form.core[key].required && !core[key].trim()) problems[key] = required;
-    if (on('email') && core.email.trim() && !/^\S+@\S+\.\S+$/.test(core.email.trim())) problems.email = say('Une adresse email valide.', 'A valid email address.');
+    if (on('email') && core.email.trim() && !/^\S+@\S+\.\S+$/.test(core.email.trim())) problems.email = say('Une adresse email valide.', 'A valid email address.', 'عنوان بريد إلكتروني صالح.');
     const pending = word.trim() ? [...others, word.trim()] : others;
-    if (on('skills') && form.core.skills.required && !skillIds.length && !pending.length) problems.skills = say('Choisissez au moins un domaine.', 'Pick at least one area.');
+    if (on('skills') && form.core.skills.required && !skillIds.length && !pending.length) problems.skills = say('Choisissez au moins un domaine.', 'Pick at least one area.', 'اختر مجالًا واحدًا على الأقل.');
     if (on('consent') && form.core.consent.required && !share) problems.consent = required;
     for (const f of form.fields) if (f.required && shown.has(f.id) && (answers[f.id] === undefined || answers[f.id] === '' || (Array.isArray(answers[f.id]) && !(answers[f.id] as unknown[]).length))) problems[f.id] = required;
     setErrors(problems);
@@ -127,6 +140,7 @@ function Join() {
         answers,
         shareContact: share,
         website: trap,
+        lang,
       });
       setDone(res.status);
     } catch (err) {
@@ -153,11 +167,11 @@ function Join() {
   );
 
   return (
-    <Card>
-      <LangSwitch />
+    <Card lang={lang}>
+      {picker}
       <span className="eyebrow">{centerName}</span>
-      <h1>{form.title}</h1>
-      {form.intro && <p className="public-intro" style={{ whiteSpace: 'pre-wrap' }}>{form.intro}</p>}
+      <h1>{t('title', form.title)}</h1>
+      {form.intro && <p className="public-intro" style={{ whiteSpace: 'pre-wrap' }}>{t('intro', form.intro)}</p>}
 
       {/* Deux par ligne quand les deux sont posées ; seule, une question prend la ligne. */}
       {([['firstName', 'lastName'], ['jobTitle', 'company'], ['email', 'phone']] as const).map(([a, b]) =>
@@ -181,7 +195,7 @@ function Join() {
           {label('skills')}
           {form.core.skills.required && <span style={{ color: 'var(--stop)' }}> *</span>}
         </label>
-        <div className="hint" style={{ marginBottom: 6 }}>{say('Plusieurs choix possibles. Il manque le vôtre ? Ajoutez-le en dessous.', 'Pick as many as apply. Yours is missing? Add it below.')}</div>
+        <div className="hint" style={{ marginBottom: 6 }}>{form.skillsOther ? say('Plusieurs choix possibles. Il manque le vôtre ? Écrivez-le dans « Autre ».', 'Pick as many as apply. Yours is missing? Write it under “Other”.', 'يمكنك اختيار أكثر من مجال. مجالك غير موجود؟ اكتبه في «أخرى».') : say('Plusieurs choix possibles.', 'Pick as many as apply.', 'يمكنك اختيار أكثر من مجال.')}</div>
         <div className="xp-skillpick">
           {skills.map((s) => (
             <label key={s.id} className={skillIds.includes(s.id) ? 'xp-skillopt on' : 'xp-skillopt'}>
@@ -196,15 +210,16 @@ function Join() {
           {others.map((w) => (
             <span key={w} className="xp-skillopt on">
               <span>{w}</span>
-              <button type="button" className="btn ghost icon sm" aria-label={say(`Retirer ${w}`, `Remove ${w}`)} onClick={() => setOthers(others.filter((x) => x !== w))}>
+              <button type="button" className="btn ghost icon sm" aria-label={say(`Retirer ${w}`, `Remove ${w}`, `إزالة ${w}`)} onClick={() => setOthers(others.filter((x) => x !== w))}>
                 ×
               </button>
             </span>
           ))}
+          {form.skillsOther && (
           <div className="row" style={{ gap: 6 }}>
             <input
               className="input"
-              placeholder={say('Autre domaine…', 'Another area…')}
+              placeholder={say('Autre : précisez…', 'Other: say which…', 'أخرى: حدّد…')}
               value={word}
               onChange={(e) => setWord(e.target.value)}
               onKeyDown={(e) => {
@@ -215,9 +230,10 @@ function Join() {
               }}
             />
             <button type="button" className="btn sm" disabled={!word.trim()} onClick={addWord}>
-              {say('Ajouter', 'Add')}
+              {say('Ajouter', 'Add', 'إضافة')}
             </button>
           </div>
+          )}
         </div>
         {errors.skills && <div className="err">{errors.skills}</div>}
       </div>
@@ -225,7 +241,7 @@ function Join() {
 
       {input('bio')}
 
-      {formPages(form).flatMap((pg) =>
+      {formPages({ ...form, fields }).flatMap((pg) =>
         pg.fields
           .filter((f) => shown.has(f.id))
           .map((f) => <FormFieldInput key={f.id} field={f} value={answers[f.id]} onChange={(v) => setAnswers((a) => ({ ...a, [f.id]: v }))} error={errors[f.id]} />),
@@ -238,7 +254,7 @@ function Join() {
             <span>
               {label('consent')}
               {form.core.consent.required && <span style={{ color: 'var(--stop)' }}> *</span>}
-              <div className="hint">{say('Sinon, elles vous contacteront par la messagerie de la plateforme.', 'Otherwise they will reach you through the platform’s messages.')}</div>
+              <div className="hint">{say('Sinon, elles vous contacteront par la messagerie de la plateforme.', 'Otherwise they will reach you through the platform’s messages.', 'وإلا فستتواصل معك عبر رسائل المنصة.')}</div>
             </span>
           </label>
           {errors.consent && <div className="err">{errors.consent}</div>}
@@ -247,9 +263,9 @@ function Join() {
       <input aria-hidden tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} style={{ position: 'absolute', left: -9999, width: 1, height: 1, opacity: 0 }} />
 
       {errors.form && <div className="callout warn">{errors.form}</div>}
-      {Object.keys(errors).length > 0 && !errors.form && <div className="err">{say('Quelques réponses manquent ci-dessus.', 'A few answers are missing above.')}</div>}
+      {Object.keys(errors).length > 0 && !errors.form && <div className="err">{say('Quelques réponses manquent ci-dessus.', 'A few answers are missing above.', 'بعض الإجابات ناقصة أعلاه.')}</div>}
       <button className="btn primary" disabled={sending} onClick={send} style={{ alignSelf: 'flex-start' }}>
-        {sending ? say('Envoi…', 'Sending…') : say('Envoyer mon inscription', 'Send my sign-up')}
+        {sending ? say('Envoi…', 'Sending…', 'جارٍ الإرسال…') : say('Envoyer mon inscription', 'Send my sign-up', 'إرسال تسجيلي')}
       </button>
     </Card>
   );

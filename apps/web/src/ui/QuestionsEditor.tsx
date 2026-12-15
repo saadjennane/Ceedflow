@@ -20,6 +20,8 @@ import { SelectField, TagField, TextField } from './Field';
 import { Icon } from './Icon';
 import { ConfirmDialog, useToast } from './Overlays';
 import { TemplateSetting } from './TemplateSetting';
+/* Ses styles, chargés avec lui : l'éditeur sert aussi hors des programmes. */
+import './programs.css';
 import { ShowIfBadge, ShowIfSetting } from './ShowIfSetting';
 import { SheetLinkNote, SheetSourceMenu, fieldFromSource, useSheetSources, type SheetSource } from './SheetLink';
 
@@ -40,7 +42,10 @@ export function QuestionsEditor({
   columnToggle = false,
   kpiPeriodSaid,
   types = FIELD_TYPES,
+  layoutChoice = true,
 }: {
+  /** Offer one page or several. A short form has no use for pages. */
+  layoutChoice?: boolean;
   value: Questions;
   /** The kinds of question offered — a public form open to anybody takes no file. */
   types?: readonly FieldType[];
@@ -158,6 +163,7 @@ export function QuestionsEditor({
 
   return (
     <>
+      {layoutChoice && (
       <div className="field">
         <label>How the form is laid out</label>
         <div className="pick-list">
@@ -179,6 +185,7 @@ export function QuestionsEditor({
           </button>
         </div>
       </div>
+      )}
 
       <div className="row">
         <h3 className="section-title">Questions</h3>

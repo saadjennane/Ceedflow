@@ -10,17 +10,19 @@
  * Ce qui change entre eux ne tient qu'à deux endroits, passés en morceaux :
  * qui candidate, et les boutons du bas. Le reste est la même page.
  */
-import { type Eligibility, type FormField } from '@ceed/shared';
+import { dirOf, localField, localPage, localText, type Eligibility, type FormField, type FormLang } from '@ceed/shared';
 import { type ReactNode } from 'react';
 import { formatDate } from '../lib/format';
 import { FormPageBody, FormSteps } from './FormPages';
 import { Icon } from './Icon';
+import { say3 } from './LangPicker';
 
 export interface PublicPage {
   id: string;
   name: string;
   intro: string;
   fields: FormField[];
+  i18n?: Partial<Record<FormLang, { name: string; intro: string }>>;
 }
 
 export interface PublicForm {
@@ -38,6 +40,31 @@ export interface PublicForm {
   /** What a latecomer is told, when the team wrote something. */
   closedMessage: string;
   state: 'open' | 'closed' | 'not_open';
+  /** Les langues où il se lit, la principale d'abord. */
+  languages: FormLang[];
+  baseLang: FormLang;
+  texts: Partial<Record<FormLang, Record<string, string>>>;
+}
+
+/**
+ * Le formulaire tel qu'on le lit dans une langue : ses textes, ses pages, ses
+ * questions. Les identifiants et les valeurs des choix ne bougent pas — ce qui
+ * est répondu reste ce qu'on garde.
+ */
+export function localForm(data: PublicForm, lang: FormLang): PublicForm {
+  const base = data.baseLang ?? 'fr';
+  if (lang === base) return data;
+  const form = { baseLang: base, texts: data.texts ?? {} };
+  return {
+    ...data,
+    intro: localText(form, 'intro', data.intro, lang),
+    closedMessage: localText(form, 'closedMessage', data.closedMessage, lang),
+    eligibility: {
+      ...data.eligibility,
+      criteria: data.eligibility.criteria.map((c) => ({ ...c, label: localText(form, `criterion:${c.id}`, c.label, lang) })),
+    },
+    pages: data.pages.map((p) => ({ ...localPage(p, lang, base), fields: p.fields.map((f) => localField(f, lang, base)) })),
+  };
 }
 
 /**
@@ -48,7 +75,8 @@ export interface PublicForm {
  * Deux calculs séparés, c'est une barre d'étapes qui compte autrement que les
  * pages qu'elle annonce.
  */
-export function formShape(data: PublicForm, ticked: string[]) {
+export function formShape(data: PublicForm, ticked: string[], lang: FormLang = 'fr') {
+  const say = say3(lang);
   const gate = data.eligibility.mode === 'gate';
   const allTicked = data.eligibility.criteria.every((c) => ticked.includes(c.id));
   const paged = data.layout === 'paged' && data.pages.length > 0;
@@ -58,7 +86,7 @@ export function formShape(data: PublicForm, ticked: string[]) {
     hasEligibility: data.eligibility.criteria.length > 0,
     paged,
     // Step 0 is who is applying, plus the eligibility list when there is one.
-    steps: paged ? ['Before you start', ...data.pages.map((p) => p.name)] : [],
+    steps: paged ? [say('Avant de commencer', 'Before you start', 'قبل أن تبدأ'), ...data.pages.map((p) => p.name)] : [],
   };
 }
 
@@ -77,7 +105,13 @@ export function ApplyCard({
   /** La rangée du bas : envoyer, continuer, fermer. */
   actions,
   notes,
+  lang = 'fr',
+  langPicker,
 }: {
+  /** La langue où on le lit — le formulaire arrive déjà traduit. */
+  lang?: FormLang;
+  /** Le choix de la langue, en haut de la page. */
+  langPicker?: ReactNode;
   data: PublicForm;
   values: Record<string, unknown>;
   errors: Record<string, string>;
@@ -93,18 +127,19 @@ export function ApplyCard({
   /** Une ligne sous certaines questions — celles reprises de la fiche. */
   notes?: Record<string, string>;
 }) {
-  const { gate, blockedByGate, hasEligibility, paged, steps } = formShape(data, ticked);
+  const say = say3(lang);
+  const { gate, blockedByGate, hasEligibility, paged, steps } = formShape(data, ticked, lang);
   const currentPage = paged ? (step === 0 ? null : data.pages[step - 1]) : null;
 
   const start = (
     <>
-      <h3 className="section-title">Who is applying</h3>
+      <h3 className="section-title">{say('Qui candidate', 'Who is applying', 'من يقدّم الطلب')}</h3>
       {applicant}
 
       {/* A tagged link already answered this. Only the bare one has to ask. */}
       {onHeardFrom && data.channels.length > 0 && (
         <div className="field">
-          <label>How did you hear about {data.programName}?</label>
+          <label>{say(`Comment avez-vous connu ${data.programName} ?`, `How did you hear about ${data.programName}?`, `كيف عرفت ${data.programName}؟`)}</label>
           <div className="pick-list">
             {data.channels.map((channel) => (
               <button
@@ -125,11 +160,11 @@ export function ApplyCard({
 
       {hasEligibility && (
         <>
-          <h3 className="section-title">Before you start</h3>
+          <h3 className="section-title">{say('Avant de commencer', 'Before you start', 'قبل أن تبدأ')}</h3>
           <p className="faint" style={{ margin: '0 0 8px', fontSize: 12.5 }}>
             {gate
-              ? 'Every line has to be true to apply to this call.'
-              : 'What this call is looking for. Tick what applies to you.'}
+              ? say('Chaque ligne doit être vraie pour candidater à cet appel.', 'Every line has to be true to apply to this call.', 'يجب أن يكون كل سطر صحيحًا للتقدّم إلى هذه الدعوة.')
+              : say('Ce que cet appel recherche. Cochez ce qui vous correspond.', 'What this call is looking for. Tick what applies to you.', 'ما تبحث عنه هذه الدعوة. ضع علامة على ما ينطبق عليك.')}
           </p>
           <div className="rows">
             {data.eligibility.criteria.map((c) => (
@@ -146,7 +181,11 @@ export function ApplyCard({
           {blockedByGate && (
             <div className="callout warn">
               <Icon name="alert" size={15} />
-              This call is only open to organisations that meet every criterion above.
+              {say(
+                'Cet appel est réservé aux organisations qui remplissent tous les critères ci-dessus.',
+                'This call is only open to organisations that meet every criterion above.',
+                'هذه الدعوة مفتوحة فقط للمؤسسات التي تستوفي جميع المعايير أعلاه.',
+              )}
             </div>
           )}
         </>
@@ -155,17 +194,18 @@ export function ApplyCard({
   );
 
   return (
-    <div className="public">
+    <div className="public" dir={dirOf(lang)} lang={lang}>
       <div className="public-card">
         <div className="public-top" style={{ background: `linear-gradient(90deg, ${data.colour}, ${data.colour}55)` }} />
         <div className="public-body">
+          {langPicker}
           <div className="eyebrow">{data.editionName}</div>
           <h1>{data.programName}</h1>
           {data.intro && <p className="public-intro">{data.intro}</p>}
 
           {data.closesAt && (
             <span className="badge warn">
-              <Icon name="clock" size={13} /> Closes {formatDate(data.closesAt)}
+              <Icon name="clock" size={13} /> {say('Clôture le', 'Closes', 'يُغلق في')} {formatDate(data.closesAt)}
             </span>
           )}
 

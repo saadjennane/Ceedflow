@@ -23,8 +23,7 @@ import {
   type SourcingChannel,
   type TrackWithPhases,
   missingRequired,
-  shownAnswers,
-} from '@ceed/shared';
+  shownAnswers, langsOf, pickLang } from '@ceed/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import * as dir from '../db/directory.js';
@@ -353,6 +352,9 @@ export async function funnelRoutes(app: FastifyInstance) {
     channels: found.channels,
     layout: config.layout,
     pages: formPages(config).map(({ page, fields }) => ({ ...page, fields })),
+    languages: langsOf(config),
+    baseLang: config.baseLang,
+    texts: config.texts,
     opensAt: config.opensAt,
     // The date somebody arriving late is shown: the act if there was one, the
     // deadline otherwise. An edition marked completed has neither.
@@ -525,6 +527,8 @@ export async function funnelRoutes(app: FastifyInstance) {
       // question it asks when the link carried nothing.
       source: channelLabel(found.channels, input.source),
       answers: input.answers,
+      /* Une langue que le formulaire n'offre pas n'est pas notée : on retombe sur la principale. */
+      lang: langsOf(config).length > 1 ? pickLang(config, input.lang) : '',
     });
     // Attachments are uploaded before the form is sent, so they are claimed here.
     await repo.claimUploads(candidate.id, input.answers, account.recordId);

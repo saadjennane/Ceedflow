@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { formFieldSchema, formPageSchema } from './blocks.js';
+import { formLangFields, type FormLang } from './formLang.js';
 
 /**
  * Le réseau des experts d'un centre : le formulaire d'inscription, les
@@ -35,19 +36,20 @@ export type ExpertCoreKey = (typeof EXPERT_CORE_KEYS)[number];
 export type ExpertTextKey = Exclude<ExpertCoreKey, 'skills' | 'consent'>;
 export const EXPERT_TEXT_KEYS = EXPERT_CORE_KEYS.filter((k): k is ExpertTextKey => k !== 'skills' && k !== 'consent');
 
-export const EXPERT_CORE_LABEL: Record<ExpertCoreKey, { fr: string; en: string }> = {
-  firstName: { fr: 'Prénom', en: 'First name' },
-  lastName: { fr: 'Nom', en: 'Last name' },
-  jobTitle: { fr: 'Fonction', en: 'Job title' },
-  company: { fr: 'Entreprise', en: 'Company' },
-  email: { fr: 'Email', en: 'Email' },
-  phone: { fr: 'Téléphone', en: 'Phone' },
-  linkedin: { fr: 'Profil LinkedIn', en: 'LinkedIn profile' },
-  skills: { fr: 'Domaines de compétence', en: 'Areas of expertise' },
-  bio: { fr: 'Quelques mots sur votre parcours', en: 'A few words about your background' },
+export const EXPERT_CORE_LABEL: Record<ExpertCoreKey, Record<FormLang, string>> = {
+  firstName: { fr: 'Prénom', en: 'First name', ar: 'الاسم الشخصي' },
+  lastName: { fr: 'Nom', en: 'Last name', ar: 'الاسم العائلي' },
+  jobTitle: { fr: 'Fonction', en: 'Job title', ar: 'المنصب' },
+  company: { fr: 'Entreprise', en: 'Company', ar: 'الشركة' },
+  email: { fr: 'Email', en: 'Email', ar: 'البريد الإلكتروني' },
+  phone: { fr: 'Téléphone', en: 'Phone', ar: 'الهاتف' },
+  linkedin: { fr: 'Profil LinkedIn', en: 'LinkedIn profile', ar: 'حساب LinkedIn' },
+  skills: { fr: 'Domaines de compétence', en: 'Areas of expertise', ar: 'مجالات الخبرة' },
+  bio: { fr: 'Quelques mots sur votre parcours', en: 'A few words about your background', ar: 'بضع كلمات عن مسارك' },
   consent: {
     fr: 'J’accepte que mon email et mon téléphone soient communiqués aux startups accompagnées par CEED.',
     en: 'I agree that my email and phone may be shared with the startups CEED supports.',
+    ar: 'أوافق على مشاركة بريدي الإلكتروني ورقم هاتفي مع الشركات الناشئة التي ترافقها CEED.',
   },
 };
 
@@ -56,14 +58,54 @@ const coreField = (shown: boolean, required: boolean) =>
     .object({ shown: z.boolean().default(shown), required: z.boolean().default(required), label: z.string().max(300).default('') })
     .default({ shown, required, label: '' });
 
-/** Le libellé d'une question de base : celui du centre, sinon celui par défaut. */
-export const expertCoreLabel = (form: { core: Record<ExpertCoreKey, { label: string }> }, key: ExpertCoreKey, lang: 'fr' | 'en'): string =>
-  form.core[key].label.trim() || EXPERT_CORE_LABEL[key][lang];
+/**
+ * Le libellé d'une question de base dans une langue : sa traduction ; sinon,
+ * dans la langue principale, celui écrit par le centre ; sinon celui par défaut
+ * de la langue — puis, faute de mieux, celui écrit par le centre.
+ */
+export const expertCoreLabel = (
+  form: { core: Record<ExpertCoreKey, { label: string }>; baseLang?: FormLang; texts?: Partial<Record<FormLang, Record<string, string>>> },
+  key: ExpertCoreKey,
+  lang: FormLang,
+): string => {
+  const own = form.core[key].label.trim();
+  if (lang === (form.baseLang ?? 'fr')) return own || EXPERT_CORE_LABEL[key][lang];
+  return form.texts?.[lang]?.[`core:${key}`]?.trim() || (own ? '' : EXPERT_CORE_LABEL[key][lang]) || own;
+};
 
 export const EXPERT_FORM_INTRO =
   'Rejoignez le réseau des experts CEED : partagez votre expertise avec les startups que nous accompagnons. Votre inscription sera relue par l’équipe avant d’apparaître dans l’annuaire.';
 
+export const EXPERT_THANKS =
+  'Votre inscription est bien reçue. L’équipe la relit, et vous écrit dès qu’elle est validée.';
+export const EXPERT_WELCOME_SUBJECT = 'Bienvenue dans le réseau des experts {{centre}}';
+export const EXPERT_WELCOME_BODY = [
+  'Bonjour {{prenom}},',
+  '',
+  'Votre inscription au réseau des experts {{centre}} est validée — merci de partager votre expertise avec nos startups.',
+  '',
+  'Les startups des programmes où vous êtes proposé pourront vous contacter, par les moyens que vous avez acceptés ou par la messagerie de la plateforme.',
+  '',
+  '{{acces}}',
+  '',
+  'L’équipe {{centre}}',
+].join('\n');
+
+/** Ce que l'email de validation sait remplir. */
+export const EXPERT_WELCOME_VARIABLES = [
+  { name: 'prenom', label: 'First name' },
+  { name: 'nom', label: 'Full name' },
+  { name: 'centre', label: 'Centre' },
+  { name: 'acces', label: 'First login (email + password) — empty for whoever already signs in' },
+] as const;
+
 export const expertFormSchema = z.object({
+  /**
+   * Les langues où il se lit. Les textes qui ne sont pas des questions sont
+   * rangés dans `texts` sous leur clé : title, intro, thanks, core:<clé>,
+   * skill:<id> — les compétences du centre, traduites pour ce formulaire.
+   */
+  ...formLangFields,
   title: z.string().default('Réseau des experts'),
   intro: z.string().default(EXPERT_FORM_INTRO),
   core: z
@@ -81,6 +123,14 @@ export const expertFormSchema = z.object({
       consent: coreField(true, false),
     })
     .default({}),
+  /** Ce que l'expert lit une fois son inscription envoyée. */
+  thanks: z.string().max(2000).default(EXPERT_THANKS),
+  /** L'email qu'il reçoit quand l'équipe le valide. `{{acces}}` : de quoi entrer dans son espace. */
+  welcome: z
+    .object({ subject: z.string().max(300).default(EXPERT_WELCOME_SUBJECT), body: z.string().max(5000).default(EXPERT_WELCOME_BODY) })
+    .default({}),
+  /** Les domaines de compétence : en plus de la liste, « Autre », que l'expert rédige. */
+  skillsOther: z.boolean().default(true),
   /** Les questions que le centre ajoute — sans fichier : le formulaire est ouvert à tous. */
   layout: z.enum(['single', 'paged']).default('single'),
   pages: z.array(formPageSchema).default([]),
@@ -105,6 +155,8 @@ export const expertJoinInput = z.object({
   otherSkills: z.array(z.string().trim().min(1).max(120)).max(10).default([]),
   answers: z.record(z.unknown()).default({}),
   shareContact: z.boolean().default(false),
+  /** La langue dans laquelle il a lu et rempli le formulaire. */
+  lang: z.string().max(5).default(''),
   /** Un champ que personne ne voit : rempli, c'est un robot. */
   website: z.string().optional(),
 });
@@ -141,6 +193,8 @@ export interface ExpertRow {
   /** Les startups qui l'ont contacté (distinctes). */
   contacts: number;
   hasAccount: boolean;
+  /** La langue dans laquelle il a rempli le formulaire. Vide : la principale. */
+  lang: string;
 }
 
 export interface ExpertDetail extends ExpertRow {

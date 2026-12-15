@@ -6,7 +6,9 @@ import { ApiError, api } from '../lib/api';
 import { useAccount } from '../lib/account';
 import { formatDate } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
-import { ApplyCard, formShape, type PublicForm } from '../ui/ApplyCard';
+import { ApplyCard, formShape, localForm, type PublicForm } from '../ui/ApplyCard';
+import { LangPicker, say3, useFormLang } from '../ui/LangPicker';
+import { dirOf, localText } from '@ceed/shared';
 import { Icon } from '../ui/Icon';
 import '../ui/builder.css';
 import '../ui/directory.css';
@@ -42,6 +44,9 @@ export function ApplyPage() {
      demande pour la rejoindre attend la réponse de son équipe ou de CEED. */
   const [pending, setPending] = useState(false);
   const [heardFrom, setHeardFrom] = useState('');
+  /* La langue où on le lit : il en offre une ou plusieurs. */
+  const [lang, setLang] = useFormLang(form.data ?? null);
+  const say = say3(lang);
 
   /* La fiche de l'organisation qui postule, pour les questions reliées : celle
      qu'on a choisie, sinon la première des siennes qui n'a pas encore postulé. */
@@ -79,33 +84,36 @@ export function ApplyPage() {
     );
   }
 
-  const data = form.data;
+  const raw = form.data;
+  const data = localForm(raw, lang);
+  const picker = <LangPicker languages={raw.languages ?? []} value={lang} onChange={setLang} />;
 
   /* A call that is shut says so here rather than at the end of a form somebody
      has already filled in. The state was being sent and never read: the page
      rendered the questions, and the refusal only arrived on submit. */
   if (data.state !== 'open') {
     return (
-      <Shell colour={data.colour}>
+      <Shell colour={data.colour} lang={lang}>
+        {picker}
         <h1>{data.programName}</h1>
         <p className="public-intro">
           {data.state === 'not_open'
             ? data.opensAt
-              ? `Applications open on ${formatDate(data.opensAt)}.`
-              : 'Applications are not open yet.'
+              ? say(`Les candidatures ouvrent le ${formatDate(data.opensAt)}.`, `Applications open on ${formatDate(data.opensAt)}.`, `يُفتح باب الترشح في ${formatDate(data.opensAt)}.`)
+              : say('Les candidatures ne sont pas encore ouvertes.', 'Applications are not open yet.', 'لم يُفتح باب الترشح بعد.')
             : data.closedMessage ||
               (data.closesAt
-                ? `Applications closed on ${formatDate(data.closesAt)}.`
-                : 'Applications are closed.')}
+                ? say(`Les candidatures ont fermé le ${formatDate(data.closesAt)}.`, `Applications closed on ${formatDate(data.closesAt)}.`, `أُغلق باب الترشح في ${formatDate(data.closesAt)}.`)
+                : say('Les candidatures sont closes.', 'Applications are closed.', 'باب الترشح مغلق.'))}
         </p>
         <div className="callout">
           <Icon name="clock" size={15} />
           <div>
             {data.state === 'not_open'
               ? data.opensAt
-                ? 'Come back on that date — the form will be here.'
-                : 'The team has not opened this call yet. It will be here when they do.'
-              : 'If you were meant to apply and arrived late, get in touch with the team.'}
+                ? say('Revenez à cette date : le formulaire sera là.', 'Come back on that date — the form will be here.', 'عد في ذلك التاريخ، سيكون النموذج هنا.')
+                : say('L’équipe n’a pas encore ouvert cet appel. Il sera ici dès qu’elle le fera.', 'The team has not opened this call yet. It will be here when they do.', 'لم يفتح الفريق هذه الدعوة بعد. ستكون هنا عندما يفعل.')
+              : say('Si vous deviez candidater et arrivez en retard, contactez l’équipe.', 'If you were meant to apply and arrived late, get in touch with the team.', 'إذا كان عليك التقدّم ووصلت متأخرًا، تواصل مع الفريق.')}
           </div>
         </div>
       </Shell>
@@ -119,22 +127,26 @@ export function ApplyPage() {
   const detour = `/me?next=${encodeURIComponent(here)}`;
   if (!me) {
     return (
-      <Shell colour={data.colour}>
+      <Shell colour={data.colour} lang={lang}>
+        {picker}
         <h1>{data.programName}</h1>
         <p className="public-intro">{data.intro}</p>
         <div className="callout">
           <Icon name="alert" size={15} />
           <div>
-            <strong>You apply with an account.</strong> It is what lets you pick up an unfinished form, see where your
-            application stands, and apply again next year without retyping anything.
+            {say(
+              'On candidate avec un compte : il permet de reprendre un formulaire commencé, de suivre où en est sa candidature, et de candidater l’an prochain sans tout retaper.',
+              'You apply with an account. It is what lets you pick up an unfinished form, see where your application stands, and apply again next year without retyping anything.',
+              'يتم التقديم بحساب: يتيح لك استكمال نموذج بدأته، ومتابعة حالة طلبك، والتقديم في العام المقبل دون إعادة كتابة كل شيء.',
+            )}
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <Link className="btn primary" to={`/signup?next=${encodeURIComponent(here)}`}>
-            Create an account
+            {say('Créer un compte', 'Create an account', 'إنشاء حساب')}
           </Link>
           <Link className="btn" to={`/login?next=${encodeURIComponent(here)}`}>
-            I already have one
+            {say('J’ai déjà un compte', 'I already have one', 'لدي حساب بالفعل')}
           </Link>
         </div>
       </Shell>
@@ -143,24 +155,26 @@ export function ApplyPage() {
 
   if (done) {
     return (
-      <Shell colour={data.colour}>
+      <Shell colour={data.colour} lang={lang}>
         <span className="badge ok">
-          <Icon name="check" size={13} /> Application received
+          <Icon name="check" size={13} /> {say('Candidature reçue', 'Application received', 'تم استلام الطلب')}
         </span>
         <h1>{data.programName}</h1>
-        <p className="public-intro">{done}</p>
+        <p className="public-intro">{localText({ baseLang: raw.baseLang ?? 'fr', texts: raw.texts ?? {} }, 'confirmation', done, lang)}</p>
         {pending && (
           <div className="callout">
             <Icon name="users" size={15} />
             <div>
-              This organisation was already known to CEED, so your request to join its page has been sent to its
-              administrators (or to CEED). You will see the organisation and this application in your space once
-              it is accepted.
+              {say(
+                'Cette organisation était déjà connue de CEED : votre demande pour rejoindre sa page a été envoyée à ses administrateurs (ou à CEED). Vous verrez l’organisation et cette candidature dans votre espace une fois acceptée.',
+                'This organisation was already known to CEED, so your request to join its page has been sent to its administrators (or to CEED). You will see the organisation and this application in your space once it is accepted.',
+                'هذه المؤسسة معروفة لدى CEED، لذلك أُرسل طلب انضمامك إلى صفحتها إلى مسؤوليها (أو إلى CEED). ستظهر المؤسسة وهذا الطلب في مساحتك بعد قبوله.',
+              )}
             </div>
           </div>
         )}
         <Link className="btn" to="/me">
-          Back to my space
+          {say('Retour à mon espace', 'Back to my space', 'العودة إلى مساحتي')}
         </Link>
       </Shell>
     );
@@ -169,7 +183,7 @@ export function ApplyPage() {
   /* A provisional password has to be replaced before anything is sent. */
   if (me.account.mustChangePassword) {
     return (
-      <Shell colour={data.colour}>
+      <Shell colour={data.colour} lang={lang}>
         <h1>{data.programName}</h1>
         <div className="callout warn">
           <Icon name="alert" size={15} />
@@ -206,9 +220,9 @@ export function ApplyPage() {
   const notes = Object.fromEntries(
     Object.keys(prefilled)
       .filter((id) => !(id in values))
-      .map((id) => [id, `From ${chosen!.name}’s profile — change it if this call needs something else.`]),
+      .map((id) => [id, say(`Repris de la fiche de ${chosen!.name} — modifiez-le si cet appel demande autre chose.`, `From ${chosen!.name}’s profile — change it if this call needs something else.`, `مأخوذ من ملف ${chosen!.name} — عدّله إذا كانت هذه الدعوة تطلب شيئًا آخر.`)]),
   );
-  const { blockedByGate, paged, steps } = formShape(data, ticked);
+  const { blockedByGate, paged, steps } = formShape(data, ticked, lang);
   const currentPage = paged ? (step === 0 ? null : data.pages[step - 1]) : null;
   const last = !paged || step === steps.length - 1;
 
@@ -224,12 +238,12 @@ export function ApplyPage() {
   const checkStep = (): Record<string, string> => {
     const found: Record<string, string> = {};
     /* « Qui postule » est en tête du formulaire : c'est là qu'on le vérifie. */
-    if (naming && (!paged || step === 0) && !newOrg.name.trim()) found.orgName = 'Tell us which organisation is applying.';
+    if (naming && (!paged || step === 0) && !newOrg.name.trim()) found.orgName = say('Dites-nous quelle organisation candidate.', 'Tell us which organisation is applying.', 'أخبرنا أي مؤسسة تتقدّم.');
     const fields = paged ? (currentPage?.fields ?? []) : data.pages.flatMap((p) => p.fields);
     /* Une question que sa règle cache n'est jamais obligatoire. */
     const here = new Set(fields.map((f) => f.id));
     for (const field of missingRequired(data.pages.flatMap((p) => p.fields), answers)) {
-      if (here.has(field.id)) found[`answers.${field.id}`] = 'This answer is required.';
+      if (here.has(field.id)) found[`answers.${field.id}`] = say('Cette réponse est obligatoire.', 'This answer is required.', 'هذه الإجابة مطلوبة.');
     }
     return found;
   };
@@ -254,6 +268,7 @@ export function ApplyPage() {
         source: via || heardFrom,
         acknowledged: ticked,
         answers,
+        lang,
       });
       setPending(Boolean(result.pending));
       setDone(result.confirmation);
@@ -282,14 +297,14 @@ export function ApplyPage() {
     <div className="stack" style={{ gap: 8 }}>
       {open.length > 0 && (
         <div className="field">
-          <label htmlFor="apply-org">Organisation</label>
+          <label htmlFor="apply-org">{say('Organisation', 'Organisation', 'المؤسسة')}</label>
           <select id="apply-org" className="input" value={applyingAs} onChange={(e) => setOrgId(e.target.value)}>
             {open.map((o) => (
               <option key={o.record.id} value={o.record.id}>
                 {o.record.name}
               </option>
             ))}
-            <option value={NEW}>Another organisation…</option>
+            <option value={NEW}>{say('Une autre organisation…', 'Another organisation…', 'مؤسسة أخرى…')}</option>
           </select>
         </div>
       )}
@@ -297,7 +312,7 @@ export function ApplyPage() {
         <>
           <div className="field">
             <label htmlFor="apply-org-name">
-              {open.length ? 'Its name' : 'Your organisation'}
+              {open.length ? say('Son nom', 'Its name', 'اسمها') : say('Votre organisation', 'Your organisation', 'مؤسستك')}
               <span style={{ color: 'var(--stop)' }}> *</span>
             </label>
             <input
@@ -315,7 +330,7 @@ export function ApplyPage() {
           </div>
           <div className="field">
             <label htmlFor="apply-org-site">
-              Website <span className="faint" style={{ fontWeight: 400 }}>· optional</span>
+              {say('Site web', 'Website', 'الموقع الإلكتروني')} <span className="faint" style={{ fontWeight: 400 }}>· {say('facultatif', 'optional', 'اختياري')}</span>
             </label>
             <input
               id="apply-org-site"
@@ -324,7 +339,7 @@ export function ApplyPage() {
               placeholder="votre-site.ma"
               onChange={(e) => setNewOrg((o) => ({ ...o, website: e.target.value }))}
             />
-            <div className="hint">Its page is created with your application. You can complete it later, in your space.</div>
+            <div className="hint">{say('Sa page est créée avec votre candidature. Vous la compléterez plus tard, dans votre espace.', 'Its page is created with your application. You can complete it later, in your space.', 'تُنشأ صفحتها مع طلبك. يمكنك إكمالها لاحقًا في مساحتك.')}</div>
           </div>
         </>
       )}
@@ -335,8 +350,8 @@ export function ApplyPage() {
           explication passe pour un bug. */}
       {notHere.length > 0 && (
         <div className="hint">
-          {notHere.map((o) => o.record.name).join(', ')} {notHere.length === 1 ? 'has' : 'have'} already applied to
-          this call.
+          {notHere.map((o) => o.record.name).join(', ')}{' '}
+          {say('a déjà candidaté à cet appel.', notHere.length === 1 ? 'has already applied to this call.' : 'have already applied to this call.', 'سبق أن تقدّمت إلى هذه الدعوة.')}
         </div>
       )}
     </div>
@@ -356,23 +371,25 @@ export function ApplyPage() {
       /* Un lien étiqueté a déjà répondu : on ne le redemande pas. */
       onHeardFrom={via ? undefined : setHeardFrom}
       applicant={applicantCard}
+      lang={lang}
+      langPicker={picker}
       actions={
         <>
           {paged && step > 0 && (
             <button className="btn" onClick={() => setStep((s) => s - 1)}>
-              Back
+              {say('Retour', 'Back', 'رجوع')}
             </button>
           )}
           <div className="spacer" />
           {last ? (
             <button className="btn primary" disabled={sending || blockedByGate} onClick={submit}>
-              {sending ? 'Sending…' : 'Send my application'}
+              {sending ? say('Envoi…', 'Sending…', 'جارٍ الإرسال…') : say('Envoyer ma candidature', 'Send my application', 'إرسال طلبي')}
             </button>
           ) : (
             /* A gate holds the form shut: there is no way past this step. */
             !blockedByGate && (
               <button className="btn primary" onClick={next}>
-                Continue <Icon name="arrowRight" size={14} />
+                {say('Continuer', 'Continue', 'متابعة')} <Icon name="arrowRight" size={14} />
               </button>
             )
           )}
@@ -382,9 +399,9 @@ export function ApplyPage() {
   );
 }
 
-function Shell({ children, colour }: { children: React.ReactNode; colour?: string }) {
+function Shell({ children, colour, lang = 'fr' }: { children: React.ReactNode; colour?: string; lang?: string }) {
   return (
-    <div className="public">
+    <div className="public" dir={dirOf(lang)} lang={lang}>
       <div className="public-card">
         <div className="public-top" style={colour ? { background: colour } : undefined} />
         <div className="public-body stack" style={{ gap: 14 }}>

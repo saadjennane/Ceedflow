@@ -56,6 +56,8 @@ export const candidateSchema = z.object({
   email: z.string().default(''),
   phone: z.string().default(''),
   source: z.string().default(''),
+  /** La langue dans laquelle le formulaire a été rempli. Vide : sa langue principale. */
+  lang: z.string().default(''),
   /**
    * Where the contact stands on having their own way in. Read through the join
    * like the three fields above it — never stored on this row, and never
@@ -203,6 +205,8 @@ export const submitApplicationInput = z
      */
     newOrg: z.object({ name: z.string().trim(), website: z.string().trim().default('') }).nullable().default(null),
     source: z.string().default(''),
+    /** La langue dans laquelle le formulaire a été lu et rempli. */
+    lang: z.string().default(''),
     answers: z.record(z.unknown()).default({}),
     /** Ids of the eligibility criteria ticked. */
     acknowledged: z.array(z.string()).default([]),
