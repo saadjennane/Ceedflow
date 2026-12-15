@@ -63,6 +63,7 @@ import {
 import { HttpError, notFound, parse } from './util.js';
 import { writeBackToSheet } from '../services/formSheet.js';
 import { workspaceGuard } from './guard.js';
+import { centerOfJobUpload } from '../services/recruitment.js';
 import { DEFAULT_CENTER, centersOf, centersOfAccount, inCenter, isGlobalAdmin, programOfBlock } from '../services/centers.js';
 import { notify, teamOfCenter } from '../services/notifications.js';
 import { meetingsFor } from '../services/oneToOne.js';
@@ -671,6 +672,11 @@ export async function funnelRoutes(app: FastifyInstance) {
       // The same answer as a missing file: whoever asked has no business
       // knowing that this one exists.
       if (!mine && !reviewing && !reporting) return notFound(reply, 'File not found.');
+    } else if ((await centerOfJobUpload(upload.uploadedBy)) !== undefined && !(await isGlobalAdmin(account.id))) {
+      /* Le CV d'une candidature à un poste : à l'équipe du centre qui recrute, et à elle seule. */
+      const owner = await centerOfJobUpload(upload.uploadedBy);
+      const mine = new Set((await centersOfAccount(account.id)).map((c) => c.centerId));
+      if (!owner || !mine.has(owner)) return notFound(reply, 'File not found.');
     } else if (upload.candidateId && !(await isGlobalAdmin(account.id))) {
       /* L'équipe : la pièce d'une candidature reste au centre qui organise le
          programme. Les documents de la fiche, eux, sont communs. */

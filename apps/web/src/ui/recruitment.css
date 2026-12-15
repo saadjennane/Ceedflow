@@ -1,0 +1,30 @@
+/* Recrutement : la liste des postes, et le tableau des candidats. */
+
+.hr-job {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.hr-job:hover { border-color: var(--line-strong); box-shadow: var(--shadow-1); }
+
+.hr-funnel { display: flex; flex-wrap: wrap; gap: 6px; }
+.hr-funnel-step {
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--wash);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+.hr-funnel-step .num { font-weight: 700; color: var(--ink); }
+
+/* Chaque sorte d'étape a sa couleur : en cours, recruté, écarté. */
+.hr-board .task-col { --col: var(--blue); }
+.hr-board .task-col[data-kind='hired'] { --col: var(--ok); }
+.hr-board .task-col[data-kind='lost'] { --col: var(--ink-3); }
+.hr-board { grid-auto-columns: minmax(220px, 1fr); }
+.hr-board .task-card-foot { gap: 8px; align-items: center; }

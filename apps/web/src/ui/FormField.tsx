@@ -21,11 +21,14 @@ export function FormFieldInput({
   onChange,
   error,
   readOnly = false,
+  uploadUrl,
 }: {
   field: FormField;
   value: unknown;
   onChange: (v: unknown) => void;
   error?: string;
+  /** Où déposer un fichier sans compte (le formulaire d'un poste). Le fichier déposé ne se rouvre pas d'ici. */
+  uploadUrl?: string;
   /**
    * The list is shut. What was sent is still worth reading — it is the startup's
    * own record of what it handed over — so the answers stay on screen and stop
@@ -106,7 +109,7 @@ export function FormFieldInput({
         </div>
       ) : field.type === 'file' ? (
         <div className={error ? 'bad-group' : undefined}>
-          <FileField field={field} value={value} onChange={onChange} readOnly={readOnly} />
+          <FileField field={field} value={value} onChange={onChange} readOnly={readOnly} uploadUrl={uploadUrl} />
         </div>
       ) : (
         <input
@@ -164,11 +167,13 @@ function FileField({
   value,
   onChange,
   readOnly = false,
+  uploadUrl,
 }: {
   field: FormField;
   value: unknown;
   onChange: (v: unknown) => void;
   readOnly?: boolean;
+  uploadUrl?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -192,7 +197,7 @@ function FileField({
       const body = new FormData();
       body.append('fieldId', field.id);
       body.append('file', file);
-      const res = await fetch('/api/public/uploads', { method: 'POST', body });
+      const res = await fetch(uploadUrl ?? '/api/public/uploads', { method: 'POST', body });
       if (!res.ok) throw new Error((await res.json())?.error ?? 'Upload failed.');
       const saved = (await res.json()) as { id: string; filename: string; size: number };
       onChange({ uploadId: saved.id, filename: saved.filename, size: saved.size });

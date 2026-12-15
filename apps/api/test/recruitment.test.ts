@@ -1,0 +1,181 @@
+/**
+ * Le recrutement : un poste et son lien, la candidature avec son CV, le
+ * pipeline réglable, et la fiche qui naît dans l'annuaire au recrutement.
+ */
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+import { DEFAULT_HR_STAGES } from '@ceed/shared';
+import { all, migrate } from '../src/db/client.js';
+import * as dir from '../src/db/directory.js';
+import * as repo from '../src/db/repo.js';
+import { CENTER_HEADER } from '../src/routes/guard.js';
+import { recruitmentPublicRoutes, recruitmentRoutes } from '../src/routes/recruitment.js';
+import { SESSION_COOKIE, createAccount, createSession, setStaffRole } from '../src/services/auth.js';
+import { createCenter } from '../src/services/centers.js';
+import { centerOfJobUpload, jobUploader } from '../src/services/recruitment.js';
+import { closeDb, skipWithoutServer } from './helpers.js';
+
+type Who = { record: string; cookie: string; account: string };
+type Applicant = { id: string; stageId: string; name: string; recordId: string | null; cv: { uploadId: string } | null; source: string; lang: string };
+
+describe('recruitment', { skip: skipWithoutServer }, () => {
+  const app = Fastify();
+  const mark = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+  let center = '';
+  let other = '';
+  const p: Record<string, Who> = {};
+  let jobId = '';
+  let token = '';
+
+  const person = async (key: string, centerId: string): Promise<Who> => {
+    const email = `${key}.${mark}@example.test`;
+    const r = await dir.createRecord({ kind: 'person', name: `${key} ${mark}`, emails: [email], origin: 'manual', centerId });
+    const a = await createAccount({ email, password: 'chosen-by-them', recordId: r.id });
+    return { record: r.id, account: a.id, cookie: `${SESSION_COOKIE}=${(await createSession(a.id)).token}` };
+  };
+  const call = (w: Who | null, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: object, centerId?: string) =>
+    app.inject({ method, url, payload, headers: { ...(w ? { cookie: w.cookie } : {}), ...(centerId ? { [CENTER_HEADER]: centerId } : {}) } });
+  const staff = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: object) => call(p.kenza!, method, url, payload, center);
+  const applicants = async () => (await staff('GET', `/api/recruitment/applicants?jobId=${jobId}`)).json() as Applicant[];
+  const cvFile = async (owner: string) =>
+    (await repo.saveUpload({ filename: 'cv.pdf', mime: 'application/pdf', bytes: Buffer.from('%PDF-1.4 cv'), fieldId: '', uploadedBy: owner })).id;
+  const recordsWith = (email: string) => all(`select id from records where exists (select 1 from jsonb_array_elements_text(emails) e where e = $1)`, [email]);
+
+  before(async () => {
+    await migrate();
+    await app.register(cookie);
+    await app.register(recruitmentRoutes);
+    await app.register(recruitmentPublicRoutes);
+    await app.ready();
+    center = (await createCenter({ name: `CEED Hiring ${mark}`, country: 'Morocco' })).id;
+    other = (await createCenter({ name: `CEED Other ${mark}`, country: 'Tunisia' })).id;
+    p.kenza = await person('kenza', center);
+    await setStaffRole(p.kenza.account, 'editor', center);
+    p.hedi = await person('hedi', other);
+    await setStaffRole(p.hedi.account, 'admin', other);
+  });
+  after(async () => {
+    await app.close();
+    await closeDb();
+  });
+
+  it('starts a centre on the default pipeline and opens a role with its own link', async () => {
+    const stages = (await staff('GET', '/api/recruitment/stages')).json() as { id: string }[];
+    assert.deepEqual(stages.map((s) => s.id), DEFAULT_HR_STAGES.map((s) => s.id));
+    const res = await staff('POST', '/api/recruitment/jobs', { title: 'Chargé de programme', description: 'Accompagner les startups.', openings: 2, contract: 'CDI' });
+    assert.equal(res.statusCode, 201, res.body);
+    const job = res.json() as { id: string; token: string; openings: number; status: string };
+    assert.equal(job.openings, 2);
+    assert.equal(job.status, 'open');
+    jobId = job.id;
+    token = job.token;
+    const pub = (await call(null, 'GET', `/api/public/jobs/${token}`)).json() as { title: string; centerName: string; open: boolean };
+    assert.equal(pub.title, 'Chargé de programme');
+    assert.equal(pub.centerName, `CEED Hiring ${mark}`);
+    assert.equal(pub.open, true);
+  });
+
+  it('keeps one centre out of another centre’s roles', async () => {
+    assert.notEqual((await call(p.hedi!, 'GET', `/api/recruitment/jobs/${jobId}`, undefined, other)).statusCode, 200);
+    const theirs = (await call(p.hedi!, 'GET', '/api/recruitment/jobs', undefined, other)).json() as unknown[];
+    assert.equal(theirs.length, 0);
+  });
+
+  it('takes an application into the first stage, with its CV, and without an individual', async () => {
+    const cv = await cvFile(jobUploader(jobId));
+    const email = `lina.${mark}@example.test`;
+    const res = await call(null, 'POST', `/api/public/jobs/${token}`, {
+      firstName: 'Lina',
+      lastName: 'Alaoui',
+      email,
+      cv: { uploadId: cv, filename: 'cv.pdf' },
+      lang: 'ar',
+    });
+    assert.equal(res.statusCode, 201, res.body);
+    const list = await applicants();
+    assert.equal(list.length, 1);
+    assert.equal(list[0]!.stageId, 'new');
+    assert.equal(list[0]!.source, 'form');
+    assert.equal(list[0]!.cv?.uploadId, cv);
+    assert.equal(list[0]!.lang, '', 'one language only: nothing to remember');
+    assert.equal((await recordsWith(email)).length, 0, 'no individual until they are hired');
+    const told = await all(`select 1 from notifications where record_id = $1 and kind = 'hr_application'`, [p.kenza!.record]);
+    assert.equal(told.length, 1);
+
+    /* Postuler une deuxième fois met à jour la même candidature. */
+    await call(null, 'POST', `/api/public/jobs/${token}`, { firstName: 'Lina', lastName: 'Alaoui B.', email, cv: { uploadId: cv, filename: 'cv.pdf' } });
+    assert.equal((await applicants()).length, 1);
+  });
+
+  it('refuses what the form requires, and a file that was not left by this form', async () => {
+    const missing = await call(null, 'POST', `/api/public/jobs/${token}`, { firstName: 'X', lastName: 'Y', email: `xy.${mark}@example.test` });
+    assert.equal(missing.statusCode, 422, 'the CV is required by default');
+    const foreign = await cvFile('someone-else');
+    const stolen = await call(null, 'POST', `/api/public/jobs/${token}`, {
+      firstName: 'X',
+      lastName: 'Y',
+      email: `xy.${mark}@example.test`,
+      cv: { uploadId: foreign, filename: 'x.pdf' },
+    });
+    assert.equal(stolen.statusCode, 422, stolen.body);
+  });
+
+  it('lets the team add a candidate by hand and move them along — the individual is born when hired', async () => {
+    const email = `omar.${mark}@example.test`;
+    const res = await staff('POST', `/api/recruitment/jobs/${jobId}/applicants`, { firstName: 'Omar', lastName: 'K', email, stageId: 'shortlist' });
+    assert.equal(res.statusCode, 201, res.body);
+    const omar = res.json() as Applicant;
+    assert.equal(omar.source, 'manual');
+    assert.equal(omar.stageId, 'shortlist');
+
+    const moved = (await staff('POST', `/api/recruitment/applicants/${omar.id}/move`, { stageId: 'interview' })).json() as Applicant;
+    assert.equal(moved.recordId, null);
+    assert.equal((await recordsWith(email)).length, 0);
+
+    const hired = (await staff('POST', `/api/recruitment/applicants/${omar.id}/move`, { stageId: 'hired' })).json() as Applicant;
+    assert.ok(hired.recordId, 'hired: an individual');
+    assert.equal((await recordsWith(email)).length, 1);
+    const member = await all('select 1 from center_members where record_id = $1 and center_id = $2', [hired.recordId, center]);
+    assert.equal(member.length, 1, 'in this centre’s directory');
+
+    const detail = (await staff('GET', `/api/recruitment/applicants/${omar.id}`)).json() as { history: { toStage: string }[] };
+    assert.deepEqual(detail.history.map((h) => h.toStage), ['hired', 'interview', 'shortlist']);
+  });
+
+  it('reuses the individual who already carries the email', async () => {
+    const email = `sara.${mark}@example.test`;
+    const known = await dir.createRecord({ kind: 'person', name: `Sara ${mark}`, emails: [email], origin: 'manual', centerId: other });
+    const res = await staff('POST', `/api/recruitment/jobs/${jobId}/applicants`, { firstName: 'Sara', lastName: 'M', email });
+    const sara = res.json() as Applicant;
+    const hired = (await staff('PATCH', `/api/recruitment/applicants/${sara.id}`, { stageId: 'hired' })).json() as Applicant;
+    assert.equal(hired.recordId, known.id);
+    assert.equal((await recordsWith(email)).length, 1, 'never a second individual');
+  });
+
+  it('lets the centre set its own stages, moving whoever sat on a stage taken away', async () => {
+    const lina = (await applicants()).find((a) => a.name.startsWith('Lina'))!;
+    await staff('POST', `/api/recruitment/applicants/${lina.id}/move`, { stageId: 'contacted' });
+    const stages = DEFAULT_HR_STAGES.filter((s) => s.id !== 'contacted').map((s) => (s.id === 'new' ? { ...s, label: 'Nouveau' } : s));
+    const res = await staff('PUT', '/api/recruitment/stages', { stages, moves: { contacted: 'shortlist' } });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal((await applicants()).find((a) => a.id === lina.id)!.stageId, 'shortlist');
+    assert.equal(((await staff('GET', '/api/recruitment/stages')).json() as { label: string }[])[0]!.label, 'Nouveau');
+
+    const bad = await staff('PUT', '/api/recruitment/stages', { stages: [{ id: 'hired', label: 'Hired', kind: 'hired' }, { id: 'x', label: 'X' }] });
+    assert.equal(bad.statusCode, 422, 'the first stage receives applications: it is in progress');
+  });
+
+  it('closes a role: its link stops taking applications', async () => {
+    await staff('PATCH', `/api/recruitment/jobs/${jobId}`, { status: 'closed' });
+    const res = await call(null, 'POST', `/api/public/jobs/${token}`, { firstName: 'Late', lastName: 'Comer', email: `late.${mark}@example.test` });
+    assert.equal(res.statusCode, 410);
+    assert.equal(((await call(null, 'GET', `/api/public/jobs/${token}`)).json() as { open: boolean }).open, false);
+  });
+
+  it('files a CV under the centre that recruits', async () => {
+    assert.equal(await centerOfJobUpload(jobUploader(jobId)), center);
+    assert.equal(await centerOfJobUpload('rec_x'), undefined);
+  });
+});

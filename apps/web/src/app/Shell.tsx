@@ -102,6 +102,8 @@ export function Shell() {
           <Icon name={folded ? 'chevronRight' : 'chevronLeft'} size={13} />
         </button>
 
+        {/* Les liens défilent entre la marque et le pied : il y en a plus qu'un écran n'en tient. */}
+        <div className="sidebar-scroll">
         {network?.global && (
           <NavLink to="/network" className={link} title="Global Overview">
             <Icon name="compass" />
@@ -176,10 +178,15 @@ export function Shell() {
           <Icon name="money" />
           <span className="nav-label">Funding</span>
         </NavLink>
+        <NavLink to="/recruitment" className={link} title="Recruitment">
+          <Icon name="users" />
+          <span className="nav-label">Recruitment</span>
+        </NavLink>
         <NavLink to="/settings" className={link} title="Settings">
           <Icon name="settings" />
           <span className="nav-label">Settings</span>
         </NavLink>
+        </div>
 
         <div className="sidebar-foot">
           {/* Not workspace navigation — this one is yours, which is why it sits

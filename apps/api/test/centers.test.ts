@@ -29,6 +29,7 @@ import { taskRoutes } from '../src/routes/tasks.js';
 import { networkRoutes } from '../src/routes/network.js';
 import { messageRoutes } from '../src/routes/messages.js';
 import { expertRoutes } from '../src/routes/experts.js';
+import { recruitmentRoutes } from '../src/routes/recruitment.js';
 import { translateRoutes } from '../src/routes/translate.js';
 import { CENTER_HEADER } from '../src/routes/guard.js';
 import { SESSION_COOKIE, createAccount, createSession, setStaffRole } from '../src/services/auth.js';
@@ -39,7 +40,7 @@ import { closeDb, skipWithoutServer } from './helpers.js';
 /** Every route group the workspace guard stands in front of. */
 const GUARDED = [
   programRoutes, builderRoutes, funnelRoutes, actionRoutes, directoryRoutes, staffRoutes, taskRoutes,
-  oneToOneRoutes, reportingRoutes, sandboxRoutes, knowledgeRoutes, meetingAssistantRoutes, fundingRoutes, networkRoutes, messageRoutes, expertRoutes, translateRoutes,
+  oneToOneRoutes, reportingRoutes, sandboxRoutes, knowledgeRoutes, meetingAssistantRoutes, fundingRoutes, networkRoutes, messageRoutes, expertRoutes, translateRoutes, recruitmentRoutes,
 ];
 /** Routes inside those groups that the guard deliberately leaves open. */
 const OPEN = (url: string) => url.startsWith('/api/public/') || url === '/api/uploads/:id';

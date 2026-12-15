@@ -329,6 +329,8 @@ const OWNERS = {
   message: `select c.center_id from messages m join conversations c on c.id = m.conversation_id where m.id = $1`,
   expert: `select center_id from experts where id = $1`,
   expertSkill: `select center_id from expert_skills where id = $1`,
+  hrJob: `select center_id from hr_jobs where id = $1`,
+  hrApplicant: `select center_id from hr_applicants where id = $1`,
 } as const;
 export type OwnedKind = keyof typeof OWNERS;
 
@@ -388,6 +390,8 @@ export const PARAM_KINDS: { prefix: string; param: string; kind: OwnedKind }[] =
   { prefix: '/api/experts/by-record/', param: 'recordId', kind: 'record' },
   { prefix: '/api/experts/skills/', param: 'skillId', kind: 'expertSkill' },
   { prefix: '/api/experts/', param: 'id', kind: 'expert' },
+  { prefix: '/api/recruitment/jobs/', param: 'jobId', kind: 'hrJob' },
+  { prefix: '/api/recruitment/applicants/', param: 'applicantId', kind: 'hrApplicant' },
 ];
 
 /**
