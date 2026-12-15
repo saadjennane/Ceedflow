@@ -58,6 +58,7 @@ export function StagesModal({ stages, counts, onClose, onSaved }: { stages: HrSt
   return (
     <Modal
       wide
+      dirty={JSON.stringify(rows) !== JSON.stringify(stages) || Object.keys(moves).length > 0}
       title="Pipeline"
       subtitle="The stages every candidate goes through, the same for every role."
       onClose={onClose}

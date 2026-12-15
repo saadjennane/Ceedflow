@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { formFieldSchema } from './blocks.js';
+import { formFieldSchema, questionOrderSchema } from './blocks.js';
 import { formLangFields, type FormLang } from './formLang.js';
 
 /**
@@ -120,6 +120,8 @@ export const hrFormSchema = z.object({
   thanks: z.string().max(2000).default(HR_THANKS),
   /** Les questions que le centre ajoute, en lignes du même tableau. */
   fields: z.array(formFieldSchema).max(60).default([]),
+  /** L'ordre des questions, celles de base et celles ajoutées mêlées (voir `orderedQuestions`). */
+  order: questionOrderSchema,
 });
 export type HrForm = z.infer<typeof hrFormSchema>;
 export const parseHrForm = (raw: unknown): HrForm => hrFormSchema.parse(raw ?? {});
@@ -217,6 +219,8 @@ export const hrApplicantInput = z.object({
   note: z.string().max(5000).default(''),
   stageId: z.string().max(40).optional(),
   cv: z.object({ uploadId: z.string().min(1).max(80), filename: z.string().max(300), size: z.number().optional() }).nullable().optional(),
+  /** Les réponses aux questions ajoutées au formulaire du poste, saisies par l'équipe. */
+  answers: z.record(z.unknown()).optional(),
 });
 export type HrApplicantInput = z.infer<typeof hrApplicantInput>;
 

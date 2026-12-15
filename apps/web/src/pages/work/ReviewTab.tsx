@@ -1152,6 +1152,7 @@ function Moment({
               if (!line || !evaluation || !me) return null;
               return (
                 <Modal
+                  onSave={false}
                   wide
                   title={line.candidate.orgName}
                   subtitle={`${evaluation.name}${section.name ? ` · ${section.name}` : ''}`}

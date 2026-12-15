@@ -266,6 +266,7 @@ export function NotifyDialog({
 
   return (
     <Modal
+      onSave={false}
       title={title}
       subtitle={
         !roster.data
@@ -505,6 +506,7 @@ export function NotifyDialog({
                     style={{ flex: 1, minWidth: 180 }}
                     placeholder="your@address.test"
                     aria-label="Where to send the test"
+                    data-no-dirty
                     value={tryAt}
                     onChange={(e) => setTryAt(e.target.value)}
                   />

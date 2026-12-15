@@ -9,6 +9,7 @@ import { api } from '../../lib/api';
 import { TagField, TextArea } from '../../ui/Field';
 import { FormLanguages } from '../../ui/FormLanguages';
 import { Icon } from '../../ui/Icon';
+import { useQuestionRows } from '../../ui/QuestionRows';
 import { ConfirmDialog, Drawer, useToast } from '../../ui/Overlays';
 import { applyUrl } from './RecruitmentPage';
 
@@ -20,6 +21,7 @@ export function JobFormDrawer({ job, onClose, onSaved }: { job: HrJob; onClose: 
   const toast = useToast();
   const dirty = JSON.stringify(form) !== JSON.stringify(job.form);
   const link = applyUrl(token);
+  const rows = useQuestionRows(form, setForm, HR_CORE_KEYS);
 
   const save = async () => {
     if (form.fields.some((f) => !f.label.trim())) {
@@ -54,6 +56,7 @@ export function JobFormDrawer({ job, onClose, onSaved }: { job: HrJob; onClose: 
       <Drawer
         wide
         onClose={onClose}
+        dirty={dirty}
         title="Application form"
         subtitle={job.title}
         footer={
@@ -92,8 +95,8 @@ export function JobFormDrawer({ job, onClose, onSaved }: { job: HrJob; onClose: 
           <div className="field">
             <label>Questions</label>
             <div className="help">
-              The job description sits above the form. One line per question: rename it, whether it is asked and whether
-              it is required. An empty label keeps the default one, in the language of whoever fills it in.
+              The job description sits above the form. One line per question: drag it to change the order, rename it,
+              whether it is asked and whether it is required. An empty label keeps the default one, in the language of whoever fills it in.
             </div>
             <table className="data xp-core">
               <thead>
@@ -106,33 +109,43 @@ export function JobFormDrawer({ job, onClose, onSaved }: { job: HrJob; onClose: 
                 </tr>
               </thead>
               <tbody>
-                {HR_CORE_KEYS.map((key) => {
-                  const rule = form.core[key];
-                  const put = (partial: Partial<typeof rule>) => setForm({ ...form, core: { ...form.core, [key]: { ...rule, ...partial } } });
-                  return (
-                    <tr key={key} className={rule.shown ? undefined : 'xp-core-off'}>
-                      <td>
-                        <input className="input" value={rule.label} placeholder={HR_CORE_LABEL[key].fr} onChange={(e) => put({ label: e.target.value })} aria-label={`Label of ${HR_CORE_LABEL[key].en}`} />
-                      </td>
-                      <td className="faint">{HR_CORE_KIND[key]}</td>
-                      <td>
-                        <input type="checkbox" checked={rule.shown} onChange={(e) => put({ shown: e.target.checked, required: e.target.checked && rule.required })} aria-label={`Ask ${HR_CORE_LABEL[key].en}`} />
-                      </td>
-                      <td>
-                        <input type="checkbox" checked={rule.required} disabled={!rule.shown} onChange={(e) => put({ required: e.target.checked })} aria-label={`Require ${HR_CORE_LABEL[key].en}`} />
-                      </td>
-                      <td />
-                    </tr>
-                  );
-                })}
-                {form.fields.map((f) => {
+                {rows.slots.map((slot) => {
+                  if (slot.core) {
+                    const key = slot.core;
+                    const rule = form.core[key];
+                    const put = (partial: Partial<typeof rule>) => setForm({ ...form, core: { ...form.core, [key]: { ...rule, ...partial } } });
+                    const row = rows.rowProps(slot.id);
+                    return (
+                      <tr key={slot.id} {...row} className={[row.className, rule.shown ? '' : 'xp-core-off'].filter(Boolean).join(' ') || undefined}>
+                        <td>
+                          <div className="q-cell">
+                            {rows.grip(slot.id, HR_CORE_LABEL[key].en)}
+                            <input className="input" value={rule.label} placeholder={HR_CORE_LABEL[key].fr} onChange={(e) => put({ label: e.target.value })} aria-label={`Label of ${HR_CORE_LABEL[key].en}`} />
+                          </div>
+                        </td>
+                        <td className="faint">{HR_CORE_KIND[key]}</td>
+                        <td>
+                          <input type="checkbox" checked={rule.shown} onChange={(e) => put({ shown: e.target.checked, required: e.target.checked && rule.required })} aria-label={`Ask ${HR_CORE_LABEL[key].en}`} />
+                        </td>
+                        <td>
+                          <input type="checkbox" checked={rule.required} disabled={!rule.shown} onChange={(e) => put({ required: e.target.checked })} aria-label={`Require ${HR_CORE_LABEL[key].en}`} />
+                        </td>
+                        <td />
+                      </tr>
+                    );
+                  }
+                  const f = slot.field;
                   const put = (partial: Partial<FormField>) => setForm({ ...form, fields: form.fields.map((x) => (x.id === f.id ? { ...x, ...partial } : x)) });
                   const choices = f.type === 'select' || f.type === 'multiselect';
+                  const row = rows.rowProps(slot.id);
                   return (
                     <Fragment key={f.id}>
-                      <tr className={choices ? 'xp-core-has-choices' : undefined}>
+                      <tr {...row} className={[row.className, choices ? 'xp-core-has-choices' : ''].filter(Boolean).join(' ') || undefined}>
                         <td>
-                          <input className="input" value={f.label} placeholder="Your question" onChange={(e) => put({ label: e.target.value })} aria-label="Question" autoFocus={!f.label} />
+                          <div className="q-cell">
+                            {rows.grip(slot.id, f.label)}
+                            <input className="input" value={f.label} placeholder="Your question" onChange={(e) => put({ label: e.target.value })} aria-label="Question" autoFocus={!f.label} />
+                          </div>
                         </td>
                         <td>
                           <select
@@ -158,13 +171,13 @@ export function JobFormDrawer({ job, onClose, onSaved }: { job: HrJob; onClose: 
                           <input type="checkbox" checked={f.required} onChange={(e) => put({ required: e.target.checked })} aria-label="Required" />
                         </td>
                         <td>
-                          <button className="btn ghost icon sm" aria-label="Delete question" onClick={() => setForm({ ...form, fields: form.fields.filter((x) => x.id !== f.id) })}>
+                          <button className="btn ghost icon sm" aria-label="Delete question" onClick={() => setForm({ ...form, fields: form.fields.filter((x) => x.id !== f.id), order: form.order.filter((x) => x !== f.id) })}>
                             <Icon name="trash" size={13} />
                           </button>
                         </td>
                       </tr>
                       {choices && (
-                        <tr className="xp-core-choices">
+                        <tr {...row} className={['xp-core-choices', row.className].filter(Boolean).join(' ')}>
                           <td colSpan={5}>
                             <TagField label="Choices" values={f.options} onChange={(options) => put({ options })} placeholder="Type a choice and press Enter" />
                           </td>

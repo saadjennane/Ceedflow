@@ -86,7 +86,12 @@ export function Grip({
       <span
         className="grip"
         draggable
-        onDragStart={() => drag.start(id)}
+        onDragStart={(e) => {
+          // Firefox ne commence pas un glisser sans donnée attachée.
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', id);
+          drag.start(id);
+        }}
         onDragEnd={drag.stop}
         title={`Drag to reorder ${label}`}
       >

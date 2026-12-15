@@ -805,6 +805,7 @@ export function GridPreview({
           thing. Closing it puts you back in the setup where you were. */}
       {open && (
         <Modal
+          guard={false}
           wide
           title="Try this grid"
           subtitle="Mark it as a juror would. Nothing here is saved — no candidate, no evaluator, no row."

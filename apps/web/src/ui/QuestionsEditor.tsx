@@ -116,6 +116,17 @@ export function QuestionsEditor({
     onChange({ fields: list });
   };
 
+  /** Une marche vers le haut ou le bas, dans la même page. */
+  const swapWith = (id: string, otherId: string | undefined) => {
+    if (!otherId) return;
+    const list = [...value.fields];
+    const i = list.findIndex((f) => f.id === id);
+    const j = list.findIndex((f) => f.id === otherId);
+    if (i === -1 || j === -1) return;
+    [list[i], list[j]] = [list[j]!, list[i]!];
+    onChange({ fields: list });
+  };
+
   /** Dropping on an empty page, or below the last question of a page. */
   const moveToPage = (fromId: string, pageId: string) => {
     const list = [...value.fields];
@@ -260,10 +271,10 @@ export function QuestionsEditor({
               }}
             >
               {!fields.length && <div className="phase-empty">Drag a question here, or add one.</div>}
-              {fields.map((field) => (
+              {fields.map((field, at) => (
                 <div
                   key={field.id}
-                  className="rowcard"
+                  className={dragId === field.id ? 'rowcard dragging' : 'rowcard'}
                   onDragOver={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -277,14 +288,29 @@ export function QuestionsEditor({
                   }}
                 >
                   <div className="rowcard-head">
-                    <span
-                      className="grip"
-                      draggable
-                      onDragStart={() => setDragId(field.id)}
-                      onDragEnd={() => setDragId(null)}
-                      title="Drag to reorder, or onto another page"
-                    >
-                      <Icon name="drag" size={15} />
+                    <span className="row" style={{ gap: 2, flexShrink: 0 }}>
+                      <span
+                        className="grip"
+                        draggable
+                        onDragStart={(e) => {
+                          // Firefox ne commence pas un glisser sans donnée attachée.
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', field.id);
+                          setDragId(field.id);
+                        }}
+                        onDragEnd={() => setDragId(null)}
+                        title="Drag to reorder, or onto another page"
+                      >
+                        <Icon name="drag" size={15} />
+                      </span>
+                      <span className="nudge">
+                        <button className="btn ghost icon sm" aria-label="Move question up" disabled={at === 0} onClick={() => swapWith(field.id, fields[at - 1]?.id)}>
+                          <Icon name="chevronUp" size={12} />
+                        </button>
+                        <button className="btn ghost icon sm" aria-label="Move question down" disabled={at === fields.length - 1} onClick={() => swapWith(field.id, fields[at + 1]?.id)}>
+                          <Icon name="chevronDown" size={12} />
+                        </button>
+                      </span>
                     </span>
                     <button
                       className="rowcard-title"

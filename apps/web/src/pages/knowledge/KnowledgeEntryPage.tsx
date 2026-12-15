@@ -511,6 +511,7 @@ function AskModal({
   })();
   return (
     <Modal
+      onSave={false}
       title={words.title}
       subtitle={words.help}
       onClose={onClose}

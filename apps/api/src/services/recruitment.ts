@@ -232,16 +232,26 @@ async function checkFile(file: HrFile | null | undefined, allowed: string[]): Pr
 }
 
 export async function addApplicant(centerId: string, jobId: string, input: HrApplicantInput, by: By): Promise<HrApplicant> {
-  await getJob(centerId, jobId);
+  const job = await getJob(centerId, jobId);
   const stages = await hrStages(centerId);
   const stageId = input.stageId && stages.some((s) => s.id === input.stageId) ? input.stageId : stages[0]!.id;
   if (!`${input.firstName}${input.lastName}${input.email}`.trim()) throw new HttpError(422, 'Their name or email.', { firstName: 'Their name or email.' });
-  const cv = await checkFile(input.cv, [by?.id ?? '', jobUploader(jobId)]);
+  const allowed = [by?.id ?? '', jobUploader(jobId)];
+  const cv = await checkFile(input.cv, allowed);
+  /* Les réponses aux questions du formulaire, rangées comme celles d'une candidature envoyée. */
+  const form = job.form;
+  const answers = shownAnswers(form.fields, input.answers ?? {});
+  for (const f of form.fields.filter((x) => x.type === 'file')) {
+    const v = answers[f.id] as HrFile | undefined;
+    if (v?.uploadId) answers[f.id] = await checkFile(v, allowed);
+  }
+  const labels = Object.fromEntries(form.fields.map((f) => [f.id, { label: f.label, type: f.type }]));
+  const stored = { ...Object.fromEntries(Object.entries(answers).filter(([k]) => k in labels)), __labels: labels };
   const id = newId('hra');
   await all(
-    `insert into hr_applicants (id, center_id, job_id, stage_id, first_name, last_name, email, phone, linkedin, motivation, cv, note, source, created_by_name)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, 'manual', $13)`,
-    [id, centerId, jobId, stageId, input.firstName, input.lastName, input.email, input.phone, input.linkedin, input.motivation, cv, input.note, by?.name ?? ''],
+    `insert into hr_applicants (id, center_id, job_id, stage_id, first_name, last_name, email, phone, linkedin, motivation, cv, answers, note, source, created_by_name)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, 'manual', $14)`,
+    [id, centerId, jobId, stageId, input.firstName, input.lastName, input.email, input.phone, input.linkedin, input.motivation, cv, stored, input.note, by?.name ?? ''],
   );
   await all('insert into hr_applicant_events (id, applicant_id, to_stage, by_name) values ($1, $2, $3, $4)', [newId('hre'), id, stageId, by?.name ?? '']);
   if (stages.find((s) => s.id === stageId)?.kind === 'hired') await ensureRecord(centerId, id, by);

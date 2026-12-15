@@ -969,6 +969,7 @@ function InviteModal({ data, onClose, onDone }: { data: View; onClose: () => voi
 
   return (
     <Modal
+      guard={false}
       title="Invite to book"
       subtitle="Each startup gets its own link to the free slots of the days."
       onClose={onClose}
@@ -1354,6 +1355,7 @@ function MeetingDrawer({
   return (
     <>
       <Drawer
+        onSave={false}
         wide
         title={meeting.orgName}
         subtitle={`${meetingWith(meeting) || 'Interlocutor not chosen yet'} · ${when(meeting)}`}

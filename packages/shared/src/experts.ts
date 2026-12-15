@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { formFieldSchema, formPageSchema } from './blocks.js';
+import { formFieldSchema, questionOrderSchema, formPageSchema } from './blocks.js';
 import { formLangFields, type FormLang } from './formLang.js';
 
 /**
@@ -135,6 +135,8 @@ export const expertFormSchema = z.object({
   layout: z.enum(['single', 'paged']).default('single'),
   pages: z.array(formPageSchema).default([]),
   fields: z.array(formFieldSchema).default([]),
+  /** L'ordre des questions, celles de base et celles ajoutées mêlées (voir `orderedQuestions`). */
+  order: questionOrderSchema,
 });
 export type ExpertForm = z.infer<typeof expertFormSchema>;
 

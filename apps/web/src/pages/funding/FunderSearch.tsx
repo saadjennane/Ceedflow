@@ -144,6 +144,7 @@ export function FoundList({ results, canWrite, showFunder, onChanged }: { result
       ))}
       {dismissing && (
         <Modal
+          onSave={false}
           title="Dismiss this lead"
           subtitle="Why? The next searches take it into account."
           onClose={() => setDismissing(null)}

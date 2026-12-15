@@ -571,12 +571,23 @@ function CandidateDrawer({
       toast(`${candidate.orgName} updated.`);
       setEditing(false);
       onChanged();
+      return true;
     } catch (err) {
       toast((err as Error).message, true);
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  /* Ce que la fiche montrait en ouvrant la modification : de quoi savoir si l'on a changé quelque chose. */
+  const whoAtStart = {
+    firstName: candidate.contactFirstName || splitName(candidate.contactName).firstName,
+    lastName: candidate.contactLastName || splitName(candidate.contactName).lastName,
+    email: candidate.email,
+    phones: person.data?.record.phones ?? (candidate.phone ? [candidate.phone] : []),
+    source: candidate.source,
+  };
+  const dirty = editing && (JSON.stringify(edits) !== JSON.stringify(candidate.answers) || JSON.stringify(who) !== JSON.stringify(whoAtStart));
   const toast = useToast();
 
   /* The statuses the deciding block hands out — read from that block, so the
@@ -608,6 +619,8 @@ function CandidateDrawer({
         title={candidate.orgName}
         subtitle={`${candidate.contactName || 'No contact'} · received ${formatDate(candidate.submittedAt)}`}
         onClose={onClose}
+        dirty={dirty}
+        onSave={saveAll}
         footer={
           <>
             <button className="btn danger sm" onClick={() => setConfirm(true)}>

@@ -379,6 +379,7 @@ function MentorBench({
 
   return (
     <Modal
+      dirty={JSON.stringify(mentors) !== JSON.stringify(edition.mentors)}
       title="Mentors"
       subtitle="Who this edition can put in front of its startups."
       onClose={onClose}

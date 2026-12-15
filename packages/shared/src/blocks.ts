@@ -263,6 +263,40 @@ export function shownFieldIds(fields: readonly FormField[], answers: Record<stri
   return shown;
 }
 
+/**
+ * L'ordre des questions d'un formulaire en tableau, où les questions de base et
+ * celles que le centre ajoute se mêlent : `core:<clé>`, ou l'id d'une question
+ * ajoutée. Vide : l'ordre par défaut, les questions de base d'abord.
+ */
+export const questionOrderSchema = z.array(z.string().max(80)).max(300).default([]);
+
+export type QuestionSlot<K extends string, F> = { id: string; core: K; field?: undefined } | { id: string; core?: undefined; field: F };
+
+/**
+ * Les questions dans l'ordre réglé. Ce que l'ordre ne cite pas — une question
+ * ajoutée depuis, une question de base nouvelle — vient après, dans l'ordre par
+ * défaut ; ce qu'il cite et qui n'existe plus est ignoré.
+ */
+export function orderedQuestions<K extends string, F extends { id: string }>(
+  order: readonly string[] | undefined,
+  coreKeys: readonly K[],
+  fields: readonly F[],
+): QuestionSlot<K, F>[] {
+  const all = new Map<string, QuestionSlot<K, F>>();
+  for (const k of coreKeys) all.set(`core:${k}`, { id: `core:${k}`, core: k });
+  for (const f of fields) if (!all.has(f.id)) all.set(f.id, { id: f.id, field: f });
+  const out: QuestionSlot<K, F>[] = [];
+  const seen = new Set<string>();
+  for (const id of [...(order ?? []), ...all.keys()]) {
+    const slot = all.get(id);
+    if (slot && !seen.has(id)) {
+      seen.add(id);
+      out.push(slot);
+    }
+  }
+  return out;
+}
+
 /** Les réponses sans celles des questions cachées : une réponse donnée puis cachée ne part pas. */
 export function shownAnswers(fields: readonly FormField[], answers: Record<string, unknown>): Record<string, unknown> {
   const shown = shownFieldIds(fields, answers);

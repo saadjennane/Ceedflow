@@ -28,7 +28,7 @@ export function SearchBox({
   const input = useRef<HTMLInputElement>(null);
 
   return (
-    <div className="search" style={style}>
+    <div className="search" style={style} data-no-dirty>
       <Icon name="search" size={14} />
       <input
         ref={input}

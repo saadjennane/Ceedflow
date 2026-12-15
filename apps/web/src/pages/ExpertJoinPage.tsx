@@ -4,27 +4,29 @@
  * compte s'ouvre.
  */
 import {
+  EXPERT_CORE_KEYS,
   EXPERT_TEXT_KEYS,
   EXPERT_THANKS,
   dirOf,
   expertCoreLabel,
-  formPages,
   langsOf,
   localField,
   localText,
+  orderedQuestions,
   shownFieldIds,
   type ExpertCoreKey,
   type ExpertForm,
   type ExpertTextKey,
   type FormLang,
 } from '@ceed/shared';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { FormFieldInput } from '../ui/FormField';
 import { Icon } from '../ui/Icon';
 import { LangPicker, say3, useFormLang } from '../ui/LangPicker';
+import { inPairs } from '../ui/QuestionRows';
 import '../ui/builder.css';
 import '../ui/experts.css';
 
@@ -34,6 +36,13 @@ interface PublicExpertForm {
   form: ExpertForm;
   skills: { id: string; label: string }[];
 }
+
+/** Deux questions qui partagent une ligne quand elles se suivent. */
+const PAIRS = [
+  ['firstName', 'lastName'],
+  ['jobTitle', 'company'],
+  ['email', 'phone'],
+] as const;
 
 export function ExpertJoinPage() {
   return <Join />;
@@ -166,30 +175,7 @@ function Join() {
     </div>
   );
 
-  return (
-    <Card lang={lang}>
-      {picker}
-      <span className="eyebrow">{centerName}</span>
-      <h1>{t('title', form.title)}</h1>
-      {form.intro && <p className="public-intro" style={{ whiteSpace: 'pre-wrap' }}>{t('intro', form.intro)}</p>}
-
-      {/* Deux par ligne quand les deux sont posées ; seule, une question prend la ligne. */}
-      {([['firstName', 'lastName'], ['jobTitle', 'company'], ['email', 'phone']] as const).map(([a, b]) =>
-        on(a) && on(b) ? (
-          <div className="grid-2" key={a}>
-            {input(a, a === 'email' ? 'email' : 'text')}
-            {input(b, b === 'phone' ? 'tel' : 'text')}
-          </div>
-        ) : (
-          <div key={a}>
-            {input(a, a === 'email' ? 'email' : 'text')}
-            {input(b, b === 'phone' ? 'tel' : 'text')}
-          </div>
-        ),
-      )}
-      {input('linkedin', 'url')}
-
-      {on('skills') && (
+  const skillsBlock = (
       <div className="field">
         <label>
           {label('skills')}
@@ -237,17 +223,8 @@ function Join() {
         </div>
         {errors.skills && <div className="err">{errors.skills}</div>}
       </div>
-      )}
-
-      {input('bio')}
-
-      {formPages({ ...form, fields }).flatMap((pg) =>
-        pg.fields
-          .filter((f) => shown.has(f.id))
-          .map((f) => <FormFieldInput key={f.id} field={f} value={answers[f.id]} onChange={(v) => setAnswers((a) => ({ ...a, [f.id]: v }))} error={errors[f.id]} />),
-      )}
-
-      {on('consent') && (
+  );
+  const consentBlock = (
         <div className="field">
           <label className="check">
             <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
@@ -259,7 +236,36 @@ function Join() {
           </label>
           {errors.consent && <div className="err">{errors.consent}</div>}
         </div>
-      )}
+  );
+  const slots = orderedQuestions(form.order, EXPERT_CORE_KEYS, fields).filter((slot) => (slot.core ? on(slot.core) : shown.has(slot.id)));
+  const question = (slot: (typeof slots)[number]) => {
+    if (slot.field) {
+      const f = slot.field;
+      return <FormFieldInput field={f} value={answers[f.id]} onChange={(v) => setAnswers((a) => ({ ...a, [f.id]: v }))} error={errors[f.id]} />;
+    }
+    const key = slot.core;
+    if (key === 'skills') return skillsBlock;
+    if (key === 'consent') return consentBlock;
+    return input(key, key === 'email' ? 'email' : key === 'phone' ? 'tel' : key === 'linkedin' ? 'url' : 'text');
+  };
+
+  return (
+    <Card lang={lang}>
+      {picker}
+      <span className="eyebrow">{centerName}</span>
+      <h1>{t('title', form.title)}</h1>
+      {form.intro && <p className="public-intro" style={{ whiteSpace: 'pre-wrap' }}>{t('intro', form.intro)}</p>}
+
+      {inPairs(slots, PAIRS).map((group) => {
+        const items = group.map((slot) => <Fragment key={slot.id}>{question(slot)}</Fragment>);
+        return group.length === 2 ? (
+          <div className="grid-2" key={group[0]!.id}>
+            {items}
+          </div>
+        ) : (
+          items[0]
+        );
+      })}
       <input aria-hidden tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} style={{ position: 'absolute', left: -9999, width: 1, height: 1, opacity: 0 }} />
 
       {errors.form && <div className="callout warn">{errors.form}</div>}

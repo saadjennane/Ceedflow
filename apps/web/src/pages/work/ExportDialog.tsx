@@ -184,6 +184,7 @@ export function ExportDialog({
 
   return (
     <Modal
+      guard={false}
       title="Evaluation sheets"
       subtitle="One page per startup and juror. Only the pairs that were actually marked come out."
       wide

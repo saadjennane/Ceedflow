@@ -102,6 +102,7 @@ export function ImportModal({
 
   return (
     <Modal
+      guard={false}
       title={`Import ${isOrg ? 'organisations' : 'people'}`}
       subtitle="Nothing is overwritten: a record already in the directory is completed, never replaced."
       onClose={onClose}

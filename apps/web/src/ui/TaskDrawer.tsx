@@ -421,6 +421,7 @@ function AskDialog({ kind, team, onClose, onDone }: { kind: 'stuck' | 'submit' |
       : { title: 'Send it back', who: '', go: 'Send back', textNeeded: true };
   return (
     <Modal
+      onSave={false}
       title={words.title}
       onClose={onClose}
       footer={

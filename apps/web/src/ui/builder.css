@@ -1770,3 +1770,13 @@ dl.answers dd {
   display: block; margin-top: 2px; padding: 6px 8px; border-radius: var(--r-sm);
   background: var(--wash); color: var(--ink); white-space: pre-wrap; font-size: 12px;
 }
+
+/* La question qu'on glisse. */
+.rowcard.dragging {
+  opacity: 0.55;
+  border-style: dashed;
+}
+.rowcard-head .grip:hover,
+.q-cell .grip:hover {
+  color: var(--ink);
+}

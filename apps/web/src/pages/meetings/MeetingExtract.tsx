@@ -35,6 +35,7 @@ export function ExtractTasksModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal
+      onSave={false}
       title="AI Extract Tasks"
       subtitle="Paste the meeting notes. The AI proposes the tasks; nothing is created until you confirm."
       onClose={onClose}

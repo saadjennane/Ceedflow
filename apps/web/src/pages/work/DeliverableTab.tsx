@@ -830,6 +830,7 @@ export function DeliverableTab({ block }: { block: Block }) {
           attached is how a file goes round twice. */}
       {sendingBack && (
         <Modal
+          onSave={false}
           title={`Send ${sendingBack.item.label || 'this'} back to ${sendingBack.row.candidate.orgName}?`}
           subtitle="They see what you write here, and sending it again puts it back to unread."
           onClose={() => setSendingBack(null)}

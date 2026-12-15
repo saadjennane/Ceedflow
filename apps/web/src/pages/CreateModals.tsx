@@ -76,6 +76,7 @@ export function CreateProgramModal({
 
   return (
     <Modal
+      onSave={false}
       title="New program"
       subtitle={step === 1 ? 'Step 1 of 2 — the program itself' : 'Step 2 of 2 — its first edition'}
       onClose={onClose}

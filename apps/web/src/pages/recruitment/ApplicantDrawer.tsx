@@ -1,6 +1,6 @@
 /** Un candidat : ce qu'il a envoyé, son étape, la note de l'équipe, son parcours. */
-import { FORM_LANG_NAME, type FormField, type FormLang, type HrApplicant, type HrApplicantDetail, type HrFile, type HrJob, type HrStage } from '@ceed/shared';
-import { useState } from 'react';
+import { FORM_LANG_NAME, HR_CORE_KEYS, hrCoreLabel, orderedQuestions, shownFieldIds, type FormField, type HrCoreKey, type FormLang, type HrApplicant, type HrApplicantDetail, type HrFile, type HrJob, type HrStage } from '@ceed/shared';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
@@ -9,6 +9,12 @@ import { SelectField, TextArea, TextField } from '../../ui/Field';
 import { FormFieldInput } from '../../ui/FormField';
 import { Icon } from '../../ui/Icon';
 import { ConfirmDialog, Drawer, Modal, useToast } from '../../ui/Overlays';
+import { inPairs } from '../../ui/QuestionRows';
+
+const PAIRS = [
+  ['firstName', 'lastName'],
+  ['email', 'phone'],
+] as const;
 
 const cvField = (required = false): FormField => ({ id: 'cv', type: 'file', label: 'CV', help: '', required, options: [], showInTable: false, pageId: '' });
 
@@ -38,7 +44,7 @@ export function ApplicantDrawer({ id, stages, canWrite, onClose, onChanged }: { 
   const stageLabel = (sid: string) => stages.find((s) => s.id === sid)?.label ?? sid;
 
   const save = async () => {
-    if (!d) return;
+    if (!d) return false;
     setSaving(true);
     try {
       await api.patch(`/api/recruitment/applicants/${id}`, d);
@@ -46,8 +52,10 @@ export function ApplicantDrawer({ id, stages, canWrite, onClose, onChanged }: { 
       setDraft(null);
       detail.reload();
       onChanged();
+      return true;
     } catch (err) {
       toast((err as Error).message, true);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -78,6 +86,8 @@ export function ApplicantDrawer({ id, stages, canWrite, onClose, onChanged }: { 
     <>
       <Drawer
         onClose={onClose}
+        dirty={!!draft}
+        onSave={save}
         title={a?.name ?? 'Candidate'}
         subtitle={a ? `${a.jobTitle} · ${a.source === 'manual' ? `added by ${a.createdByName || 'the team'}` : 'applied'} on ${formatDate(a.createdAt)}` : undefined}
         footer={
@@ -180,13 +190,46 @@ export function ApplicantDrawer({ id, stages, canWrite, onClose, onChanged }: { 
   );
 }
 
+/**
+ * Ajouter un candidat à la main : les mêmes questions que son formulaire, dans
+ * le même ordre. Rien n'y est obligatoire sauf un nom ou un email — l'équipe
+ * n'a pas toujours tout sous la main, et complète ensuite.
+ */
 export function AddApplicantModal({ job, stages, onClose, onAdded }: { job: HrJob; stages: HrStage[]; onClose: () => void; onAdded: (a: HrApplicant) => void }) {
-  const [d, setD] = useState({ firstName: '', lastName: '', email: '', phone: '', linkedin: '', note: '', stageId: stages[0]?.id ?? '' });
+  const [d, setD] = useState({ firstName: '', lastName: '', email: '', phone: '', linkedin: '', motivation: '', note: '', stageId: stages[0]?.id ?? '' });
   const [cv, setCv] = useState<HrFile | null>(null);
+  const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const toast = useToast();
   const hired = stages.find((s) => s.id === d.stageId)?.kind === 'hired';
+  const { form } = job;
+  const label = (key: HrCoreKey) => hrCoreLabel(form, key, form.baseLang);
+  const shown = shownFieldIds(form.fields, answers);
+  const slots = orderedQuestions(form.order, HR_CORE_KEYS, form.fields).filter((slot) => (slot.core ? form.core[slot.core].shown : shown.has(slot.id)));
+  /* Le nom et l'email servent toujours : posés ou non par le formulaire, on peut les saisir. */
+  const always = ['firstName', 'lastName', 'email'] as const;
+  const head = always.filter((k) => !form.core[k].shown);
+
+  const question = (slot: (typeof slots)[number]) => {
+    if (slot.field) {
+      const f = { ...slot.field, required: false };
+      return <FormFieldInput field={f} value={answers[f.id]} onChange={(v) => setAnswers((a) => ({ ...a, [f.id]: v }))} />;
+    }
+    const key = slot.core;
+    if (key === 'cv') return <FormFieldInput field={cvField()} value={cv ?? undefined} onChange={(v) => setCv((v as HrFile | undefined) ?? null)} />;
+    if (key === 'motivation') return <TextArea label={label(key)} rows={4} value={d.motivation} onChange={(v) => setD({ ...d, motivation: v })} />;
+    return (
+      <TextField
+        label={label(key)}
+        type={key === 'email' ? 'email' : undefined}
+        value={d[key]}
+        onChange={(v) => setD({ ...d, [key]: v })}
+        error={key === 'firstName' ? error : undefined}
+        autoFocus={slot.id === slots[0]?.id}
+      />
+    );
+  };
 
   const save = async () => {
     if (!`${d.firstName}${d.lastName}${d.email}`.trim()) {
@@ -195,7 +238,7 @@ export function AddApplicantModal({ job, stages, onClose, onAdded }: { job: HrJo
     }
     setSaving(true);
     try {
-      const a = await api.post<HrApplicant>(`/api/recruitment/jobs/${job.id}/applicants`, { ...d, cv });
+      const a = await api.post<HrApplicant>(`/api/recruitment/jobs/${job.id}/applicants`, { ...d, cv, answers });
       toast(`${a.name} added.`);
       onAdded(a);
     } catch (err) {
@@ -207,8 +250,9 @@ export function AddApplicantModal({ job, stages, onClose, onAdded }: { job: HrJo
 
   return (
     <Modal
+      wide
       title="Add candidate"
-      subtitle={job.title}
+      subtitle={`${job.title} — the questions of its form, nothing required but a name or an email.`}
       onClose={onClose}
       footer={
         <>
@@ -223,16 +267,20 @@ export function AddApplicantModal({ job, stages, onClose, onAdded }: { job: HrJo
       }
     >
       <div className="stack" style={{ gap: 12 }}>
-        <div className="grid-2">
-          <TextField label="First name" value={d.firstName} onChange={(v) => setD({ ...d, firstName: v })} error={error} autoFocus />
-          <TextField label="Last name" value={d.lastName} onChange={(v) => setD({ ...d, lastName: v })} />
-        </div>
-        <div className="grid-2">
-          <TextField label="Email" type="email" value={d.email} onChange={(v) => setD({ ...d, email: v })} />
-          <TextField label="Phone" value={d.phone} onChange={(v) => setD({ ...d, phone: v })} />
-        </div>
-        <TextField label="LinkedIn" value={d.linkedin} onChange={(v) => setD({ ...d, linkedin: v })} />
-        <FormFieldInput field={cvField()} value={cv ?? undefined} onChange={(v) => setCv((v as HrFile | undefined) ?? null)} />
+        {head.map((key) => (
+          <TextField key={key} label={label(key)} type={key === 'email' ? 'email' : undefined} value={d[key]} onChange={(v) => setD({ ...d, [key]: v })} error={key === 'firstName' ? error : undefined} />
+        ))}
+        {inPairs(slots, PAIRS).map((group) => {
+          const items = group.map((slot) => <Fragment key={slot.id}>{question(slot)}</Fragment>);
+          return group.length === 2 ? (
+            <div className="grid-2" key={group[0]!.id}>
+              {items}
+            </div>
+          ) : (
+            items[0]
+          );
+        })}
+        <h3 className="section-title" style={{ marginBottom: -4 }}>Team</h3>
         <SelectField label="Stage" value={d.stageId} onChange={(v) => setD({ ...d, stageId: v })} options={stages.map((s) => ({ value: s.id, label: s.label }))} />
         {hired && <div className="help">Hired: they are added to Individuals too.</div>}
         <TextArea label="Team note" rows={3} value={d.note} onChange={(v) => setD({ ...d, note: v })} />

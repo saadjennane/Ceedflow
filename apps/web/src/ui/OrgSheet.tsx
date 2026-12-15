@@ -314,6 +314,7 @@ export function OrgSheet({
 
   return (
     <Drawer
+      guard={false}
       wide
       title={draft.name}
       subtitle={t('sheet.why')}

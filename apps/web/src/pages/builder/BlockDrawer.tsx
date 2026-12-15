@@ -145,8 +145,10 @@ export function BlockDrawer({
       await api.patch(`/api/blocks/${block.id}`, { name: name.trim() || meta.label, config: draft });
       onChanged();
       toast('Block saved.');
+      return true;
     } catch (err) {
       toast((err as Error).message, true);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -174,6 +176,8 @@ export function BlockDrawer({
       <Drawer
         wide
         onClose={onClose}
+        dirty={dirty}
+        onSave={save}
         title={
           <input
             className="drawer-title-input"

@@ -69,6 +69,7 @@ export function InviteManyModal({
 
   return (
     <Modal
+      guard={false}
       title={`Invite ${reachable.length} ${reachable.length === 1 ? 'person' : 'people'}`}
       subtitle={
         left.length

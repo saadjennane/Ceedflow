@@ -4,6 +4,7 @@
  * pipeline de l'équipe.
  */
 import {
+  HR_CORE_KEYS,
   HR_TEXT_KEYS,
   HR_THANKS,
   dirOf,
@@ -11,6 +12,7 @@ import {
   langsOf,
   localField,
   localText,
+  orderedQuestions,
   shownFieldIds,
   type FormField,
   type FormLang,
@@ -19,7 +21,7 @@ import {
   type HrTextKey,
   type PublicJob,
 } from '@ceed/shared';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
@@ -27,8 +29,15 @@ import { FormFieldInput } from '../ui/FormField';
 import { Icon } from '../ui/Icon';
 import { LangPicker, say3, useFormLang } from '../ui/LangPicker';
 import { Markdown } from '../ui/Markdown';
+import { inPairs } from '../ui/QuestionRows';
 import '../ui/builder.css';
 import '../ui/experts.css';
+
+/** Deux questions qui partagent une ligne quand elles se suivent. */
+const PAIRS = [
+  ['firstName', 'lastName'],
+  ['email', 'phone'],
+] as const;
 
 function Card({ children, lang = 'fr' }: { children: React.ReactNode; lang?: FormLang }) {
   return (
@@ -133,6 +142,17 @@ export function JobApplyPage() {
   const put = (key: HrTextKey, value: string) => setCore((c) => ({ ...c, [key]: value }));
   const cvField: FormField = { id: 'cv', type: 'file', label: label('cv'), help: '', required: form.core.cv.required, options: [], showInTable: false, pageId: '' };
 
+  const slots = orderedQuestions(form.order, HR_CORE_KEYS, fields).filter((slot) => (slot.core ? on(slot.core) : shown.has(slot.id)));
+  const question = (slot: (typeof slots)[number]) => {
+    if (slot.field) {
+      const f = slot.field;
+      return <FormFieldInput field={f} value={answers[f.id]} onChange={(v) => setAnswers((a) => ({ ...a, [f.id]: v }))} error={errors[f.id]} uploadUrl={uploadUrl} />;
+    }
+    const key = slot.core;
+    if (key === 'cv') return <FormFieldInput field={cvField} value={cv ?? undefined} onChange={(v) => setCv((v as HrFile | undefined) ?? null)} error={errors.cv} uploadUrl={uploadUrl} />;
+    return input(key, key === 'email' ? 'email' : key === 'phone' ? 'tel' : key === 'linkedin' ? 'url' : 'text');
+  };
+
   const send = async () => {
     const problems: Record<string, string> = {};
     const required = say('Obligatoire.', 'Required.', 'مطلوب.');
@@ -183,28 +203,16 @@ export function JobApplyPage() {
       )}
       <h2 style={{ fontSize: 16, margin: '6px 0 0' }}>{say('Postuler', 'Apply', 'الترشح')}</h2>
 
-      {([['firstName', 'lastName'], ['email', 'phone']] as const).map(([a, b]) =>
-        on(a) && on(b) ? (
-          <div className="grid-2" key={a}>
-            {input(a, a === 'email' ? 'email' : 'text')}
-            {input(b, b === 'phone' ? 'tel' : 'text')}
+      {inPairs(slots, PAIRS).map((group) => {
+        const items = group.map((slot) => <Fragment key={slot.id}>{question(slot)}</Fragment>);
+        return group.length === 2 ? (
+          <div className="grid-2" key={group[0]!.id}>
+            {items}
           </div>
         ) : (
-          <div key={a}>
-            {input(a, a === 'email' ? 'email' : 'text')}
-            {input(b, b === 'phone' ? 'tel' : 'text')}
-          </div>
-        ),
-      )}
-      {input('linkedin', 'url')}
-      {on('cv') && <FormFieldInput field={cvField} value={cv ?? undefined} onChange={(v) => setCv((v as HrFile | undefined) ?? null)} error={errors.cv} uploadUrl={uploadUrl} />}
-      {input('motivation')}
-
-      {fields
-        .filter((f) => shown.has(f.id))
-        .map((f) => (
-          <FormFieldInput key={f.id} field={f} value={answers[f.id]} onChange={(v) => setAnswers((a) => ({ ...a, [f.id]: v }))} error={errors[f.id]} uploadUrl={uploadUrl} />
-        ))}
+          items[0]
+        );
+      })}
 
       <input aria-hidden tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} style={{ position: 'absolute', left: -9999, width: 1, height: 1, opacity: 0 }} />
 

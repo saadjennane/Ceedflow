@@ -27,6 +27,7 @@ import { formatDate } from '../../lib/format';
 import { useAsync } from '../../lib/useAsync';
 import { TagField, TextArea, TextField } from '../../ui/Field';
 import { Icon } from '../../ui/Icon';
+import { useQuestionRows } from '../../ui/QuestionRows';
 import { ConfirmDialog, Drawer, Modal, useToast } from '../../ui/Overlays';
 import { SearchBox } from '../../ui/SearchBox';
 import { FormLanguages } from '../../ui/FormLanguages';
@@ -1016,6 +1017,7 @@ function FormDrawer({
   const toast = useToast();
   const dirty = JSON.stringify(form) !== JSON.stringify(settings.form);
   const link = joinUrl(token);
+  const rows = useQuestionRows(form, setForm, EXPERT_CORE_KEYS);
 
   const save = async () => {
     setSaving(true);
@@ -1046,6 +1048,7 @@ function FormDrawer({
       <Drawer
         wide
         onClose={onClose}
+        dirty={dirty}
         title="Sign-up form"
         subtitle="What an expert fills in to join the network."
         footer={
@@ -1086,7 +1089,7 @@ function FormDrawer({
           <div className="field">
             <label>Questions</label>
             <div className="help">
-              One line per question: rename it, choose its kind, whether it is asked and whether it is required. An empty
+              One line per question: drag it to change the order, rename it, choose its kind, whether it is asked and whether it is required. An empty
               label keeps the default one, in the language of whoever fills it in.
             </div>
             <table className="data xp-core">
@@ -1100,12 +1103,17 @@ function FormDrawer({
                 </tr>
               </thead>
               <tbody>
-                {EXPERT_CORE_KEYS.map((key) => {
+                {rows.slots.map((slot) => {
+                  if (slot.core) {
+                  const key = slot.core;
                   const rule = form.core[key];
                   const put = (partial: Partial<typeof rule>) => setForm({ ...form, core: { ...form.core, [key]: { ...rule, ...partial } } });
+                  const row = rows.rowProps(slot.id);
                   return (
-                    <tr key={key} className={rule.shown ? undefined : 'xp-core-off'}>
+                    <tr key={slot.id} {...row} className={[row.className, rule.shown ? '' : 'xp-core-off'].filter(Boolean).join(' ') || undefined}>
                       <td>
+                        <div className="q-cell">
+                        {rows.grip(slot.id, EXPERT_CORE_LABEL[key].en)}
                         <input
                           className="input"
                           value={rule.label}
@@ -1113,6 +1121,7 @@ function FormDrawer({
                           onChange={(e) => put({ label: e.target.value })}
                           aria-label={`Label of ${EXPERT_CORE_LABEL[key].en}`}
                         />
+                        </div>
                       </td>
                       <td className="faint">{CORE_KIND[key]}</td>
                       <td>
@@ -1124,15 +1133,19 @@ function FormDrawer({
                       <td />
                     </tr>
                   );
-                })}
-                {form.fields.map((f) => {
+                  }
+                  const f = slot.field;
+                  const row = rows.rowProps(slot.id);
                   const put = (partial: Partial<FormField>) => setForm({ ...form, fields: form.fields.map((x) => (x.id === f.id ? { ...x, ...partial } : x)) });
                   const choices = f.type === 'select' || f.type === 'multiselect';
                   return (
                     <Fragment key={f.id}>
-                      <tr className={choices ? 'xp-core-has-choices' : undefined}>
+                      <tr {...row} className={[row.className, choices ? 'xp-core-has-choices' : ''].filter(Boolean).join(' ') || undefined}>
                         <td>
-                          <input className="input" value={f.label} placeholder="Your question" onChange={(e) => put({ label: e.target.value })} aria-label="Question" autoFocus={!f.label} />
+                          <div className="q-cell">
+                            {rows.grip(slot.id, f.label)}
+                            <input className="input" value={f.label} placeholder="Your question" onChange={(e) => put({ label: e.target.value })} aria-label="Question" autoFocus={!f.label} />
+                          </div>
                         </td>
                         <td>
                           <select
@@ -1158,13 +1171,13 @@ function FormDrawer({
                           <input type="checkbox" checked={f.required} onChange={(e) => put({ required: e.target.checked })} aria-label="Required" />
                         </td>
                         <td>
-                          <button className="btn ghost icon sm" aria-label="Delete question" onClick={() => setForm({ ...form, fields: form.fields.filter((x) => x.id !== f.id) })}>
+                          <button className="btn ghost icon sm" aria-label="Delete question" onClick={() => setForm({ ...form, fields: form.fields.filter((x) => x.id !== f.id), order: form.order.filter((x) => x !== f.id) })}>
                             <Icon name="trash" size={13} />
                           </button>
                         </td>
                       </tr>
                       {choices && (
-                        <tr className="xp-core-choices">
+                        <tr {...row} className={['xp-core-choices', row.className].filter(Boolean).join(' ')}>
                           <td colSpan={5}>
                             <TagField label="Choices" values={f.options} onChange={(options) => put({ options })} placeholder="Type a choice and press Enter" />
                           </td>

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
-import { DEFAULT_HR_STAGES } from '@ceed/shared';
+import { DEFAULT_HR_STAGES, HR_CORE_KEYS, orderedQuestions } from '@ceed/shared';
 import { all, migrate } from '../src/db/client.js';
 import * as dir from '../src/db/directory.js';
 import * as repo from '../src/db/repo.js';
@@ -165,6 +165,33 @@ describe('recruitment', { skip: skipWithoutServer }, () => {
 
     const bad = await staff('PUT', '/api/recruitment/stages', { stages: [{ id: 'hired', label: 'Hired', kind: 'hired' }, { id: 'x', label: 'X' }] });
     assert.equal(bad.statusCode, 422, 'the first stage receives applications: it is in progress');
+  });
+
+  it('keeps the order of the questions, those of the form and those added mixed', async () => {
+    const form = (await staff('GET', `/api/recruitment/jobs/${jobId}`)).json() as { form: { fields: { id: string }[] } & Record<string, unknown> };
+    const added = { id: 'fld_order', type: 'short_text', label: 'Disponible quand ?', help: '', required: false, options: [], showInTable: false, pageId: '' };
+    const order = ['core:email', 'fld_order', 'core:firstName', 'gone'];
+    const res = await staff('PUT', `/api/recruitment/jobs/${jobId}/form`, { ...form.form, fields: [...form.form.fields, added], order });
+    assert.equal(res.statusCode, 200, res.body);
+    const pub = (await call(null, 'GET', `/api/public/jobs/${token}`)).json() as { form: { order: string[]; fields: { id: string }[] } };
+    assert.deepEqual(pub.form.order, order);
+    const slots = orderedQuestions(pub.form.order, HR_CORE_KEYS, pub.form.fields).map((s) => s.id);
+    // L'ordre réglé d'abord, ce qui n'existe plus ignoré, le reste ensuite dans l'ordre par défaut.
+    assert.deepEqual(slots.slice(0, 4), ['core:email', 'fld_order', 'core:firstName', 'core:lastName']);
+    assert.equal(slots.length, HR_CORE_KEYS.length + pub.form.fields.length);
+  });
+
+  it('keeps the answers the team types when adding a candidate by hand', async () => {
+    const res = await staff('POST', `/api/recruitment/jobs/${jobId}/applicants`, {
+      firstName: 'Omar',
+      email: `omar.${mark}@example.test`,
+      motivation: 'Recommandé par un mentor.',
+      answers: { fld_order: 'Dès janvier', unknown: 'ignored' },
+    });
+    assert.equal(res.statusCode, 201, res.body);
+    const detail = (await staff('GET', `/api/recruitment/applicants/${(res.json() as { id: string }).id}`)).json() as { motivation: string; answers: { label: string; value: unknown }[] };
+    assert.equal(detail.motivation, 'Recommandé par un mentor.');
+    assert.deepEqual(detail.answers.map((a) => [a.label, a.value]), [['Disponible quand ?', 'Dès janvier']]);
   });
 
   it('closes a role: its link stops taking applications', async () => {
