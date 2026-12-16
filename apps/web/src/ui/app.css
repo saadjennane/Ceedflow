@@ -1314,3 +1314,62 @@ tr[data-lifted] {
 tr[data-lifted] td {
   background: var(--surface);
 }
+
+/* Un champ à étiquettes (TagField) : utilisé partout, donc ici. */
+.tag-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  padding: 6px;
+  background: var(--surface);
+  min-height: 36px;
+  align-items: center;
+}
+
+.tag-box:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--glow);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--wash);
+  border-radius: 999px;
+  padding: 2px 5px 2px 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tag button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--ink-3);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 3px;
+  border-radius: 999px;
+}
+
+.tag button:hover {
+  color: var(--stop);
+}
+
+.tag-input {
+  border: 0;
+  outline: none;
+  background: none;
+  flex: 1;
+  min-width: 140px;
+  padding: 3px 5px;
+}
+
+/* Les tableaux d'édition des formulaires : l'en-tête défile avec les lignes.
+   Collé en haut d'un panneau, il passait sous sa marge et les lignes par-dessus. */
+.xp-core th {
+  position: static;
+}
