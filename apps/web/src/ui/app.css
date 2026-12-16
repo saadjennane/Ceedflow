@@ -1373,3 +1373,35 @@ tr[data-lifted] td {
 .xp-core th {
   position: static;
 }
+
+/* Le kanban : la carte prise vole, sa place reste marquée. */
+.board-ghost {
+  position: fixed;
+  z-index: 1000;
+  margin: 0;
+  pointer-events: none;
+  will-change: transform;
+  transition: box-shadow 160ms ease, rotate 160ms ease, scale 160ms ease;
+}
+.board-ghost.up {
+  rotate: 2deg;
+  scale: 1.04;
+  box-shadow: var(--shadow-3);
+  cursor: grabbing;
+}
+.board-ghost.back {
+  transition: transform 190ms cubic-bezier(.2, .7, .3, 1), box-shadow 190ms ease, rotate 190ms ease, scale 190ms ease;
+}
+.board-ghost.drop {
+  transition: opacity 170ms ease, scale 170ms ease;
+  opacity: 0;
+  scale: 0.96;
+}
+.task-card.board-placeholder {
+  background: transparent;
+  border: 1.5px dashed var(--line-strong);
+  box-shadow: none;
+}
+.task-card.board-placeholder > * {
+  visibility: hidden;
+}

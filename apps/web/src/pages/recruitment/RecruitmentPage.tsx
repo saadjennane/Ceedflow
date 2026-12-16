@@ -11,12 +11,13 @@ import {
   type HrJob,
   type HrStage,
 } from '@ceed/shared';
-import { useState, type DragEvent } from 'react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from '../../lib/account';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useAsync } from '../../lib/useAsync';
+import { useBoardDrag } from '../../ui/BoardDrag';
 import { Icon } from '../../ui/Icon';
 import { useToast } from '../../ui/Overlays';
 import { SearchBox } from '../../ui/SearchBox';
@@ -356,15 +357,10 @@ function Board({
   onMove: (a: HrApplicant, stageId: string) => void;
   onOpen: (id: string) => void;
 }) {
-  const [dragged, setDragged] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
-  const drop = (stageId: string) => (e: DragEvent) => {
-    e.preventDefault();
-    const a = applicants.find((x) => x.id === (dragged ?? e.dataTransfer.getData('text/plain')));
-    if (a && canWrite) onMove(a, stageId);
-    setDragged(null);
-    setOver(null);
-  };
+  const board = useBoardDrag((id, stageId) => {
+    const a = applicants.find((x) => x.id === id);
+    if (a) onMove(a, stageId);
+  }, canWrite);
   return (
     <div className="task-board hr-board">
       {stages.map((s, at) => {
@@ -372,17 +368,9 @@ function Board({
         return (
           <section
             key={s.id}
-            className={`task-col${over === s.id ? ' over' : ''}`}
+            className={`task-col${board.over === s.id && board.dragging && !cards.some((c) => c.id === board.dragging) ? ' over' : ''}`}
             data-kind={s.kind}
-            onDragOver={(e) => {
-              if (!canWrite) return;
-              e.preventDefault();
-              if (over !== s.id) setOver(s.id);
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null);
-            }}
-            onDrop={drop(s.id)}
+            {...board.col(s.id)}
           >
             <header className="task-col-head">
               <div className="row" style={{ gap: 8 }}>
@@ -395,17 +383,8 @@ function Board({
               {cards.map((a) => (
                 <article
                   key={a.id}
-                  className={`task-card${dragged === a.id ? ' dragging' : ''}`}
-                  draggable={canWrite}
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('text/plain', a.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    setDragged(a.id);
-                  }}
-                  onDragEnd={() => {
-                    setDragged(null);
-                    setOver(null);
-                  }}
+                  className={`task-card${board.dragging === a.id ? ' board-placeholder' : ''}`}
+                  {...board.card(a.id, s.id)}
                 >
                   <button className="task-title task-card-title" onClick={() => onOpen(a.id)}>
                     {a.name}
