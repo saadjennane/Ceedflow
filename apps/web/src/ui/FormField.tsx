@@ -1,4 +1,4 @@
-import { MAX_UPLOAD_BYTES, acceptedExtensions, contactProblem, extensionOf, type FormField } from '@ceed/shared';
+import { MAX_UPLOAD_BYTES, acceptedExtensions, answerText, contactProblem, extensionOf, type FormField } from '@ceed/shared';
 import { useState } from 'react';
 import { useLang } from '../lib/lang';
 import { Icon } from './Icon';
@@ -47,6 +47,23 @@ export function FormFieldInput({
     const at = field.options.indexOf(o);
     return labels && at >= 0 ? (labels[at] ?? o) : o;
   };
+
+  /* Une acceptation : la case et son texte sur une ligne — le texte est la question. */
+  if (field.type === 'consent') {
+    return (
+      <div className="field">
+        <label className={error ? 'check consent bad' : 'check consent'}>
+          <input type="checkbox" checked={value === true} disabled={readOnly} onChange={(e) => onChange(e.target.checked)} />
+          <span>
+            <LinkedText text={field.label} />
+            {field.required && <span style={{ color: 'var(--stop)' }}> *</span>}
+            {field.help && <span className="hint" style={{ display: 'block', marginTop: 2 }}><LinkedText text={field.help} /></span>}
+          </span>
+        </label>
+        {error && <div style={{ color: 'var(--stop)', fontSize: 12 }}>{error}</div>}
+      </div>
+    );
+  }
 
   const label = (
     <label>
@@ -150,11 +167,7 @@ export function FormFieldInput({
  * column of dashes, because the eye reads the shape rather than the words.
  */
 function ReadValue({ field, value }: { field: FormField; value: unknown }) {
-  const text = Array.isArray(value)
-    ? value.filter(Boolean).join(', ')
-    : value === null || value === undefined
-      ? ''
-      : String(value);
+  const text = answerText(value);
 
   if (!text.trim()) return <div className="faint" style={{ fontSize: 13 }}>—</div>;
   return (
@@ -268,6 +281,24 @@ function FileField({
         <span>{busy ? t('file.sending') : t('file.choose')}</span>
       </label>
       {problem && <div style={{ color: 'var(--stop)', fontSize: 12 }}>{problem}</div>}
+    </>
+  );
+}
+
+/** Un texte où une adresse web devient un lien (la politique de confidentialité d'une acceptation). */
+function LinkedText({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s)]+)/g);
+  return (
+    <>
+      {parts.map((p, i) =>
+        /^https?:\/\//.test(p) ? (
+          <a key={i} href={p} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+            {p}
+          </a>
+        ) : (
+          p
+        ),
+      )}
     </>
   );
 }

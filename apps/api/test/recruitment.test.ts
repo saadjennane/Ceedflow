@@ -194,6 +194,28 @@ describe('recruitment', { skip: skipWithoutServer }, () => {
     assert.deepEqual(detail.answers.map((a) => [a.label, a.value]), [['Disponible quand ?', 'Dès janvier']]);
   });
 
+  it('asks a question only when its condition holds, and wants a required agreement ticked', async () => {
+    const form = (await staff('GET', `/api/recruitment/jobs/${jobId}`)).json() as { form: { fields: object[] } & Record<string, unknown> };
+    const fields = [
+      { id: 'fld_car', type: 'select', label: 'Véhicule ?', help: '', required: true, options: ['Oui', 'Non'], showInTable: false, pageId: '' },
+      { id: 'fld_kind', type: 'short_text', label: 'Lequel ?', help: '', required: true, options: [], showInTable: false, pageId: '', showIf: { fieldId: 'fld_car', op: 'is', value: 'Oui' } },
+      { id: 'fld_gdpr', type: 'consent', label: 'J’accepte le traitement de mes données.', help: '', required: true, options: [], showInTable: false, pageId: '' },
+    ];
+    assert.equal((await staff('PUT', `/api/recruitment/jobs/${jobId}/form`, { ...form.form, fields })).statusCode, 200);
+    const base = { firstName: 'Sara', lastName: 'B', email: `sara.${mark}@example.test`, cv: { uploadId: await cvFile(jobUploader(jobId)), filename: 'cv.pdf' } };
+    // « Non » : la question conditionnelle n'est pas posée ; l'acceptation non cochée est refusée.
+    const unticked = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_car: 'Non', fld_gdpr: false } });
+    assert.equal(unticked.statusCode, 422, unticked.body);
+    // « Non », coché : la question conditionnelle n'étant pas posée, rien ne manque.
+    const hidden = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_car: 'Non', fld_gdpr: true } });
+    assert.equal(hidden.statusCode, 201, hidden.body);
+    // « Oui » : la question conditionnelle devient obligatoire.
+    const missing = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_car: 'Oui', fld_gdpr: true } });
+    assert.equal(missing.statusCode, 422, missing.body);
+    const ok = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_car: 'Oui', fld_kind: 'Citadine', fld_gdpr: true } });
+    assert.equal(ok.statusCode, 201, ok.body);
+  });
+
   it('closes a role: its link stops taking applications', async () => {
     await staff('PATCH', `/api/recruitment/jobs/${jobId}`, { status: 'closed' });
     const res = await call(null, 'POST', `/api/public/jobs/${token}`, { firstName: 'Late', lastName: 'Comer', email: `late.${mark}@example.test` });

@@ -4,6 +4,7 @@ import {
   DELIVERABLE_VARIABLES,
   FIELD_TYPE_LABEL,
   FIELD_TYPES,
+  NOT_IN_DELIVERABLES,
   idOf,
   longDate,
   type DeliverableConfig,
@@ -228,7 +229,7 @@ function FieldRow({
           aria-label="Kind of answer"
           onChange={(e) => onChange({ type: e.target.value as FormField['type'] })}
         >
-          {FIELD_TYPES.map((type) => (
+          {FIELD_TYPES.filter((t) => !NOT_IN_DELIVERABLES.includes(t)).map((type) => (
             <option key={type} value={type}>
               {FIELD_TYPE_LABEL[type]}
             </option>

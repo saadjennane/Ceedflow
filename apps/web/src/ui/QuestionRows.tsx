@@ -5,7 +5,11 @@
  * L'ordre est gardé dans `order` ; `fields` est rangé dans le même ordre, pour
  * que ce qui lit les questions ajoutées seules (réponses, conditions) suive.
  */
-import { orderedQuestions, type FormField } from '@ceed/shared';
+import { FIELD_TYPE_LABEL, orderedQuestions, type FieldType, type FormField } from '@ceed/shared';
+import { useState, type ReactNode } from 'react';
+import { TagField } from './Field';
+import { Icon } from './Icon';
+import { ShowIfSetting } from './ShowIfSetting';
 import { Grip, moved, nudged, useDragging } from './Reorderable';
 
 interface Ordered {
@@ -64,4 +68,106 @@ export function inPairs<S extends { id: string; core?: string }>(slots: readonly
     } else out.push([a]);
   }
   return out;
+}
+
+/**
+ * Une question ajoutée, dans un formulaire en tableau : sa ligne (libellé,
+ * type, obligatoire), puis, dessous, ce qui la précise — ses choix, et sa
+ * condition (« Show only if ») quand on en pose une.
+ */
+export function AddedFieldRows({
+  field: f,
+  all,
+  types,
+  row,
+  grip,
+  onChange,
+  onRemove,
+}: {
+  field: FormField;
+  /** Les questions ajoutées, dans l'ordre du formulaire : une condition regarde l'une d'elles, placée avant. */
+  all: FormField[];
+  types: readonly FieldType[];
+  row: Record<string, unknown>;
+  grip: ReactNode;
+  onChange: (partial: Partial<FormField>) => void;
+  onRemove: () => void;
+}) {
+  const [ruling, setRuling] = useState(false);
+  const choices = f.type === 'select' || f.type === 'multiselect';
+  const ruled = ruling || Boolean(f.showIf);
+  const detail = choices || ruled;
+  const { className: _ignored, ...attrs } = row as { className?: string };
+  void _ignored;
+  return (
+    <>
+      <tr {...attrs} className={detail ? 'xp-core-has-choices' : undefined}>
+        <td>
+          <div className="q-cell">
+            {grip}
+            <input className="input" value={f.label} placeholder="Your question" onChange={(e) => onChange({ label: e.target.value })} aria-label="Question" autoFocus={!f.label} />
+          </div>
+        </td>
+        <td>
+          <select
+            className="input"
+            value={f.type}
+            onChange={(e) => {
+              const type = e.target.value as FieldType;
+              onChange({ type, options: type === 'select' || type === 'multiselect' ? (f.options.length ? f.options : ['Choice 1']) : [] });
+            }}
+            aria-label="Kind"
+          >
+            {types.map((t) => (
+              <option key={t} value={t}>
+                {FIELD_TYPE_LABEL[t]}
+              </option>
+            ))}
+          </select>
+        </td>
+        <td>
+          {f.showIf ? (
+            <span className="badge info" title="Asked only when its condition holds">
+              If…
+            </span>
+          ) : (
+            <input type="checkbox" checked disabled aria-label="Asked" />
+          )}
+        </td>
+        <td>
+          <input type="checkbox" checked={f.required} onChange={(e) => onChange({ required: e.target.checked })} aria-label="Required" />
+        </td>
+        <td>
+          <div className="row" style={{ gap: 2, justifyContent: 'flex-end' }}>
+            <button
+              className={ruled ? 'btn ghost icon sm on' : 'btn ghost icon sm'}
+              title={ruled ? 'Condition' : 'Ask it only if… (a condition)'}
+              aria-label="Condition"
+              onClick={() => {
+                if (ruled) {
+                  setRuling(false);
+                  onChange({ showIf: undefined });
+                } else setRuling(true);
+              }}
+            >
+              <Icon name="filter" size={13} />
+            </button>
+            <button className="btn ghost icon sm" aria-label="Delete question" onClick={onRemove}>
+              <Icon name="trash" size={13} />
+            </button>
+          </div>
+        </td>
+      </tr>
+      {detail && (
+        <tr {...attrs} className="xp-core-choices">
+          <td colSpan={5}>
+            <div className="stack" style={{ gap: 8 }}>
+              {choices && <TagField label="Choices" values={f.options} onChange={(options) => onChange({ options })} placeholder="Type a choice and press Enter" />}
+              {ruled && <ShowIfSetting field={f} all={all} onChange={(p) => onChange({ showIf: p.showIf })} />}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
 }

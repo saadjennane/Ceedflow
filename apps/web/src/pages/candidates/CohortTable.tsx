@@ -1,4 +1,5 @@
 import {
+  answerText,
   COHORT_STATUSES,
   COHORT_TONE,
   type Candidate,
@@ -151,7 +152,7 @@ export function CohortTable({
 
                   {fields.filter((f) => on(f.id)).map((f) => (
                     <td key={f.id} className="muted">
-                      {String(member.answers[f.id] ?? '—')}
+                      {answerText(member.answers[f.id]) || '—'}
                     </td>
                   ))}
 

@@ -4,30 +4,28 @@
  * contacté qui.
  */
 import {
+  answerText,
   EXPERT_CORE_LABEL,
   EXPERT_CORE_KEYS,
   FORM_LANGS,
   FORM_LANG_NAME,
   FIELD_TYPES,
-  FIELD_TYPE_LABEL,
   EXPERT_WELCOME_VARIABLES,
   idOf,
-  type FieldType,
-  type FormField,
   type ExpertDetail,
   type ExpertForm,
   type ExpertRow,
   type ExpertSkill,
 } from '@ceed/shared';
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from '../../lib/account';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useAsync } from '../../lib/useAsync';
-import { TagField, TextArea, TextField } from '../../ui/Field';
+import { TextArea, TextField } from '../../ui/Field';
 import { Icon } from '../../ui/Icon';
-import { useQuestionRows } from '../../ui/QuestionRows';
+import { AddedFieldRows, useQuestionRows } from '../../ui/QuestionRows';
 import { ConfirmDialog, Drawer, Modal, useToast } from '../../ui/Overlays';
 import { SearchBox } from '../../ui/SearchBox';
 import { FormLanguages } from '../../ui/FormLanguages';
@@ -583,7 +581,7 @@ function ExpertDrawer({
                   {x.answers.map((a) => (
                     <div key={a.label}>
                       <dt>{a.label}</dt>
-                      <dd>{Array.isArray(a.value) ? a.value.join(', ') : String(a.value ?? '—') || '—'}</dd>
+                      <dd>{answerText(a.value) || '—'}</dd>
                     </div>
                   ))}
                 </dl>
@@ -1135,55 +1133,17 @@ function FormDrawer({
                   );
                   }
                   const f = slot.field;
-                  const row = rows.rowProps(slot.id);
-                  const put = (partial: Partial<FormField>) => setForm({ ...form, fields: form.fields.map((x) => (x.id === f.id ? { ...x, ...partial } : x)) });
-                  const choices = f.type === 'select' || f.type === 'multiselect';
                   return (
-                    <Fragment key={f.id}>
-                      <tr {...row} className={[row.className, choices ? 'xp-core-has-choices' : ''].filter(Boolean).join(' ') || undefined}>
-                        <td>
-                          <div className="q-cell">
-                            {rows.grip(slot.id, f.label)}
-                            <input className="input" value={f.label} placeholder="Your question" onChange={(e) => put({ label: e.target.value })} aria-label="Question" autoFocus={!f.label} />
-                          </div>
-                        </td>
-                        <td>
-                          <select
-                            className="input"
-                            value={f.type}
-                            onChange={(e) => {
-                              const type = e.target.value as FieldType;
-                              put({ type, options: type === 'select' || type === 'multiselect' ? (f.options.length ? f.options : ['Choice 1']) : [] });
-                            }}
-                            aria-label="Kind"
-                          >
-                            {FIELD_TYPES.filter((t) => t !== 'file').map((t) => (
-                              <option key={t} value={t}>
-                                {FIELD_TYPE_LABEL[t]}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td>
-                          <input type="checkbox" checked disabled aria-label="Asked" />
-                        </td>
-                        <td>
-                          <input type="checkbox" checked={f.required} onChange={(e) => put({ required: e.target.checked })} aria-label="Required" />
-                        </td>
-                        <td>
-                          <button className="btn ghost icon sm" aria-label="Delete question" onClick={() => setForm({ ...form, fields: form.fields.filter((x) => x.id !== f.id), order: form.order.filter((x) => x !== f.id) })}>
-                            <Icon name="trash" size={13} />
-                          </button>
-                        </td>
-                      </tr>
-                      {choices && (
-                        <tr {...row} className={['xp-core-choices', row.className].filter(Boolean).join(' ')}>
-                          <td colSpan={5}>
-                            <TagField label="Choices" values={f.options} onChange={(options) => put({ options })} placeholder="Type a choice and press Enter" />
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
+                    <AddedFieldRows
+                      key={f.id}
+                      field={f}
+                      all={form.fields}
+                      types={FIELD_TYPES.filter((t) => t !== 'file')}
+                      row={rows.rowProps(slot.id)}
+                      grip={rows.grip(slot.id, f.label)}
+                      onChange={(partial) => setForm({ ...form, fields: form.fields.map((x) => (x.id === f.id ? { ...x, ...partial } : x)) })}
+                      onRemove={() => setForm({ ...form, fields: form.fields.filter((x) => x.id !== f.id), order: form.order.filter((x) => x !== f.id) })}
+                    />
                   );
                 })}
               </tbody>

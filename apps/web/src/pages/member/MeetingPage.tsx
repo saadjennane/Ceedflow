@@ -6,7 +6,7 @@
  * report is written below, saved as it is typed so a closed laptop loses
  * nothing, and sent once, whole. It stays between the interlocutor and CEED.
  */
-import { meetingState, shownFieldIds, type FormField, type FormPage, type OneToOneMeeting, type OrgProfile } from '@ceed/shared';
+import { meetingState, pendingConsents, shownFieldIds, type FormField, type FormPage, type OneToOneMeeting, type OrgProfile } from '@ceed/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
@@ -256,7 +256,8 @@ function Report({ meeting, onSent }: { meeting: Detail; onSent: () => void }) {
           ))}
           <div className="row">
             <div className="spacer" />
-            <button className="btn primary" disabled={sending} onClick={send}>
+            {pendingConsents(fields, answers).length > 0 && <span className="hint">Tick the required boxes to send.</span>}
+            <button className="btn primary" disabled={sending || pendingConsents(fields, answers).length > 0} onClick={send}>
               <Icon name="send" size={13} /> {sent ? 'Update the report' : 'Send the report'}
             </button>
           </div>

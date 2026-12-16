@@ -1,4 +1,5 @@
 import {
+  answerText,
   type RecordDetail,
   fullName,
   orderedBlocks,
@@ -146,7 +147,7 @@ export function CandidatesTab({
     if (key === 'lang') return langOf(candidate);
     if (key === 'submittedAt') return candidate.submittedAt;
     const raw = candidate.answers[key];
-    if (Array.isArray(raw)) return raw.join(', ');
+    if (Array.isArray(raw) || typeof raw === 'boolean') return answerText(raw);
     return (raw as string | number) ?? '';
   };
 
@@ -831,7 +832,7 @@ function CandidateDrawer({
               <div key={field.id} style={{ display: 'contents' }}>
                 <dt>{field.label}</dt>
                 <dd>
-                  <Linked text={String(candidate.answers[field.id])} />
+                  <Linked text={answerText(candidate.answers[field.id])} />
                 </dd>
               </div>
             ))}

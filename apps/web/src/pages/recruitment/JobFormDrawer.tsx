@@ -3,13 +3,13 @@
  * renommée, posée ou non, obligatoire ou non —, les questions qu'on ajoute en
  * dessous, le message après l'envoi, et ses langues.
  */
-import { FIELD_TYPES, FIELD_TYPE_LABEL, HR_CORE_KEYS, HR_CORE_KIND, HR_CORE_LABEL, idOf, type FieldType, type FormField, type HrForm, type HrJob } from '@ceed/shared';
-import { Fragment, useState } from 'react';
+import { FIELD_TYPES, HR_CORE_KEYS, HR_CORE_KIND, HR_CORE_LABEL, idOf, type HrForm, type HrJob } from '@ceed/shared';
+import { useState } from 'react';
 import { api } from '../../lib/api';
-import { TagField, TextArea } from '../../ui/Field';
+import { TextArea } from '../../ui/Field';
 import { FormLanguages } from '../../ui/FormLanguages';
 import { Icon } from '../../ui/Icon';
-import { useQuestionRows } from '../../ui/QuestionRows';
+import { AddedFieldRows, useQuestionRows } from '../../ui/QuestionRows';
 import { ConfirmDialog, Drawer, useToast } from '../../ui/Overlays';
 import { applyUrl } from './RecruitmentPage';
 
@@ -135,55 +135,17 @@ export function JobFormDrawer({ job, onClose, onSaved }: { job: HrJob; onClose: 
                     );
                   }
                   const f = slot.field;
-                  const put = (partial: Partial<FormField>) => setForm({ ...form, fields: form.fields.map((x) => (x.id === f.id ? { ...x, ...partial } : x)) });
-                  const choices = f.type === 'select' || f.type === 'multiselect';
-                  const row = rows.rowProps(slot.id);
                   return (
-                    <Fragment key={f.id}>
-                      <tr {...row} className={[row.className, choices ? 'xp-core-has-choices' : ''].filter(Boolean).join(' ') || undefined}>
-                        <td>
-                          <div className="q-cell">
-                            {rows.grip(slot.id, f.label)}
-                            <input className="input" value={f.label} placeholder="Your question" onChange={(e) => put({ label: e.target.value })} aria-label="Question" autoFocus={!f.label} />
-                          </div>
-                        </td>
-                        <td>
-                          <select
-                            className="input"
-                            value={f.type}
-                            onChange={(e) => {
-                              const type = e.target.value as FieldType;
-                              put({ type, options: type === 'select' || type === 'multiselect' ? (f.options.length ? f.options : ['Choice 1']) : [] });
-                            }}
-                            aria-label="Kind"
-                          >
-                            {FIELD_TYPES.map((t) => (
-                              <option key={t} value={t}>
-                                {FIELD_TYPE_LABEL[t]}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td>
-                          <input type="checkbox" checked disabled aria-label="Asked" />
-                        </td>
-                        <td>
-                          <input type="checkbox" checked={f.required} onChange={(e) => put({ required: e.target.checked })} aria-label="Required" />
-                        </td>
-                        <td>
-                          <button className="btn ghost icon sm" aria-label="Delete question" onClick={() => setForm({ ...form, fields: form.fields.filter((x) => x.id !== f.id), order: form.order.filter((x) => x !== f.id) })}>
-                            <Icon name="trash" size={13} />
-                          </button>
-                        </td>
-                      </tr>
-                      {choices && (
-                        <tr {...row} className={['xp-core-choices', row.className].filter(Boolean).join(' ')}>
-                          <td colSpan={5}>
-                            <TagField label="Choices" values={f.options} onChange={(options) => put({ options })} placeholder="Type a choice and press Enter" />
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
+                    <AddedFieldRows
+                      key={f.id}
+                      field={f}
+                      all={form.fields}
+                      types={FIELD_TYPES}
+                      row={rows.rowProps(slot.id)}
+                      grip={rows.grip(slot.id, f.label)}
+                      onChange={(partial) => setForm({ ...form, fields: form.fields.map((x) => (x.id === f.id ? { ...x, ...partial } : x)) })}
+                      onRemove={() => setForm({ ...form, fields: form.fields.filter((x) => x.id !== f.id), order: form.order.filter((x) => x !== f.id) })}
+                    />
                   );
                 })}
               </tbody>

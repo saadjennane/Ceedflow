@@ -1,5 +1,5 @@
 
-import { missingRequired } from '@ceed/shared';
+import { missingRequired, pendingConsents } from '@ceed/shared';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
@@ -217,6 +217,8 @@ export function ApplyPage() {
   /* Lu au serveur : la fiche, ses attributs ajoutés et ses KPI. */
   const prefilled: Record<string, unknown> = chosen && sheet.data?.orgId === chosen.id ? sheet.data.values : {};
   const answers = { ...prefilled, ...values };
+  /* Les acceptations obligatoires : tant qu'une n'est pas cochée, le bouton d'envoi attend. */
+  const waiting = pendingConsents(data.pages.flatMap((p) => p.fields), answers);
   const notes = Object.fromEntries(
     Object.keys(prefilled)
       .filter((id) => !(id in values))
@@ -381,8 +383,9 @@ export function ApplyPage() {
             </button>
           )}
           <div className="spacer" />
+          {last && waiting.length > 0 && <span className="hint">{say('Cochez les cases obligatoires pour envoyer.', 'Tick the required boxes to send.', 'ضع علامة على الخانات المطلوبة للإرسال.')}</span>}
           {last ? (
-            <button className="btn primary" disabled={sending || blockedByGate} onClick={submit}>
+            <button className="btn primary" disabled={sending || blockedByGate || waiting.length > 0} title={waiting.length ? say('Cochez les cases obligatoires pour envoyer.', 'Tick the required boxes to send.', 'ضع علامة على الخانات المطلوبة للإرسال.') : undefined} onClick={submit}>
               {sending ? say('Envoi…', 'Sending…', 'جارٍ الإرسال…') : say('Envoyer ma candidature', 'Send my application', 'إرسال طلبي')}
             </button>
           ) : (

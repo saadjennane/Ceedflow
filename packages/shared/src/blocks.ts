@@ -138,6 +138,8 @@ export const FIELD_TYPES = [
   'select',
   'multiselect',
   'file',
+  /** Une case à cocher pour accepter le texte de la question (données personnelles, règlement…). */
+  'consent',
 ] as const;
 
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -160,7 +162,11 @@ export const FIELD_TYPE_LABEL: Record<FieldType, string> = {
   select: 'Single choice',
   multiselect: 'Multiple choice',
   file: 'File upload',
+  consent: 'Agreement (tick box)',
 };
+
+/** Les types qu'une pièce demandée ne propose pas : accepter un texte n'est pas une pièce. */
+export const NOT_IN_DELIVERABLES: readonly FieldType[] = ['consent'];
 
 /** Anything bigger is refused rather than silently truncated. */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -210,8 +216,9 @@ export const formFieldSchema = z.object({
   i18n: fieldI18nMapSchema,
 });
 
+/* Une case d'acceptation non cochée n'est pas une réponse. */
 const blankAnswer = (value: unknown): boolean =>
-  value === null || value === undefined || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length);
+  value === null || value === undefined || value === false || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length);
 
 /** Une règle tenue par une réponse donnée. */
 export function conditionMet(rule: ShowIf, value: unknown): boolean {
@@ -315,6 +322,25 @@ export function formProgress(fields: readonly FormField[], answers: Record<strin
 export function missingRequired(fields: readonly FormField[], answers: Record<string, unknown>): FormField[] {
   const shown = shownFieldIds(fields, answers);
   return fields.filter((f) => f.required && shown.has(f.id) && blankAnswer(answers[f.id]));
+}
+
+/**
+ * Les cases d'acceptation obligatoires, posées et pas encore cochées : tant
+ * qu'il en reste, le bouton d'envoi attend. Le serveur refuse de toute façon
+ * (une case non cochée est une réponse manquante).
+ */
+export function pendingConsents(fields: readonly FormField[], answers: Record<string, unknown>): FormField[] {
+  const shown = shownFieldIds(fields, answers);
+  return fields.filter((f) => f.type === 'consent' && f.required && shown.has(f.id) && answers[f.id] !== true);
+}
+
+/** Une réponse en texte, pour la lire dans une fiche ou un tableau. */
+export function answerText(value: unknown): string {
+  if (value === true) return '✓ Accepted';
+  if (value === false || value === null || value === undefined) return '';
+  if (Array.isArray(value)) return value.filter(Boolean).join(', ');
+  if (typeof value === 'object' && value && 'filename' in value) return String((value as { filename: unknown }).filename);
+  return String(value);
 }
 
 /** La règle en quelques mots, pour le badge d'une question fermée : « If Secteur = Agritech ». */

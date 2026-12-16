@@ -13,6 +13,7 @@ import {
   localField,
   localText,
   orderedQuestions,
+  pendingConsents,
   shownFieldIds,
   type FormField,
   type FormLang,
@@ -153,6 +154,9 @@ export function JobApplyPage() {
     return input(key, key === 'email' ? 'email' : key === 'phone' ? 'tel' : key === 'linkedin' ? 'url' : 'text');
   };
 
+  /* Les acceptations obligatoires : tant qu'une n'est pas cochée, le bouton attend. */
+  const waiting = pendingConsents(form.fields, answers);
+
   const send = async () => {
     const problems: Record<string, string> = {};
     const required = say('Obligatoire.', 'Required.', 'مطلوب.');
@@ -218,7 +222,8 @@ export function JobApplyPage() {
 
       {errors.form && <div className="callout warn">{errors.form}</div>}
       {Object.keys(errors).length > 0 && !errors.form && <div className="err">{say('Quelques réponses manquent ci-dessus.', 'A few answers are missing above.', 'بعض الإجابات ناقصة أعلاه.')}</div>}
-      <button className="btn primary" disabled={sending} onClick={send} style={{ alignSelf: 'flex-start' }}>
+      {waiting.length > 0 && <div className="hint">{say('Cochez les cases obligatoires pour envoyer.', 'Tick the required boxes to send.', 'ضع علامة على الخانات المطلوبة للإرسال.')}</div>}
+      <button className="btn primary" disabled={sending || waiting.length > 0} onClick={send} style={{ alignSelf: 'flex-start' }}>
         {sending ? say('Envoi…', 'Sending…', 'جارٍ الإرسال…') : say('Envoyer ma candidature', 'Send my application', 'إرسال طلبي')}
       </button>
     </Card>

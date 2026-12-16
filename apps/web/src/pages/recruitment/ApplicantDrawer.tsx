@@ -1,5 +1,5 @@
 /** Un candidat : ce qu'il a envoyé, son étape, la note de l'équipe, son parcours. */
-import { FORM_LANG_NAME, HR_CORE_KEYS, hrCoreLabel, orderedQuestions, shownFieldIds, type FormField, type HrCoreKey, type FormLang, type HrApplicant, type HrApplicantDetail, type HrFile, type HrJob, type HrStage } from '@ceed/shared';
+import { FORM_LANG_NAME, HR_CORE_KEYS, answerText, hrCoreLabel, orderedQuestions, shownFieldIds, type FormField, type HrCoreKey, type FormLang, type HrApplicant, type HrApplicantDetail, type HrFile, type HrJob, type HrStage } from '@ceed/shared';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
@@ -19,7 +19,8 @@ const PAIRS = [
 const cvField = (required = false): FormField => ({ id: 'cv', type: 'file', label: 'CV', help: '', required, options: [], showInTable: false, pageId: '' });
 
 function shown(value: unknown): React.ReactNode {
-  if (value === null || value === undefined || value === '') return <span className="faint">—</span>;
+  if (value === null || value === undefined || value === '' || value === false) return <span className="faint">—</span>;
+  if (value === true) return answerText(value);
   if (Array.isArray(value)) return value.join(', ') || <span className="faint">—</span>;
   if (typeof value === 'object' && 'uploadId' in (value as object)) {
     const f = value as HrFile;
