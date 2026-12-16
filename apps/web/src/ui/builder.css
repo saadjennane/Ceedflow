@@ -1746,9 +1746,7 @@ dl.answers dd {
 
 /* A row being dragged folds to a line and greys, so the list stays short for
    the length of the trip and the gap it would land in is obvious. */
-.rowcard.in-flight {
-  opacity: 0.45;
-}
+
 
 /* Une variable de lettre, et son petit « i » qui dit ce qu'elle écrit. */
 .var-chip { position: relative; display: inline-flex; align-items: center; gap: 2px; }
@@ -1771,11 +1769,6 @@ dl.answers dd {
   background: var(--wash); color: var(--ink); white-space: pre-wrap; font-size: 12px;
 }
 
-/* La question qu'on glisse. */
-.rowcard.dragging {
-  opacity: 0.55;
-  border-style: dashed;
-}
 .rowcard-head .grip:hover,
 .q-cell .grip:hover {
   color: var(--ink);

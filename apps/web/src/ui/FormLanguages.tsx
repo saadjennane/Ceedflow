@@ -53,15 +53,30 @@ export function FormLanguages<T extends Translatable>({
     try {
       /* Seulement ce qui manque : une traduction relue à la main n'est pas écrasée. */
       let next = value;
+      let left = 0;
+      let problem = '';
       for (const lang of others) {
         const have = readTranslations(next, lang);
         const missing = Object.fromEntries(keys.filter((k) => !have[k]?.trim()).map((k) => [k, originals[k]!]));
         if (!Object.keys(missing).length) continue;
-        const res = await api.post<{ translations: Partial<Record<FormLang, Record<string, string>>> }>('/api/forms/translate', { from: base, to: [lang], texts: missing });
+        const res = await api.post<{ translations: Partial<Record<FormLang, Record<string, string>>>; missing?: number; problem?: string }>('/api/forms/translate', {
+          from: base,
+          to: [lang],
+          texts: missing,
+        });
         next = writeTranslations(next, lang, { ...have, ...(res.translations[lang] ?? {}) });
+        /* Ce qui est traduit reste, même si la langue suivante échoue. */
+        onChange(next);
+        left += res.missing ?? 0;
+        problem ||= res.problem ?? '';
       }
       onChange(next);
-      toast('Translated — read it over, then save.');
+      toast(
+        left
+          ? `${left} text${left === 1 ? '' : 's'} could not be translated${problem ? ` (${problem})` : ''} — click Translate again to finish.`
+          : 'Translated — read it over, then save.',
+        left > 0,
+      );
     } catch (err) {
       toast((err as Error).message, true);
     } finally {

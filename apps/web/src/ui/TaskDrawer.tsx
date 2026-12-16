@@ -497,14 +497,11 @@ function Checklist({ task, onSaved }: { task: Task; onSaved: (task: Task) => voi
   /* L'ordre suit le curseur pendant le glisser, et ne s'enregistre qu'au
      lâcher : une requête par ligne survolée serait une rafale pour rien. */
   const order = (list: TaskItem[]) => call(() => api.put<Task>(`${base}/order`, { ids: list.map((i) => i.id) }));
-  const hover = useDragging((fromId, toId) => setItems((list) => moved(list, fromId, toId)));
-  const drag = {
-    ...hover,
-    stop: () => {
-      hover.stop();
+  const drag = useDragging((fromId, toId) => setItems((list) => moved(list, fromId, toId)), {
+    onEnd: () => {
       if (latest.current.map((i) => i.id).join() !== task.items.map((i) => i.id).join()) order(latest.current);
     },
-  };
+  });
 
   const tick = (item: TaskItem) => {
     setItems((list) => list.map((i) => (i.id === item.id ? { ...i, done: !i.done } : i)));

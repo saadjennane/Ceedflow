@@ -37,14 +37,92 @@ async function viaModel(from: FormLang, to: FormLang, texts: Record<string, stri
   return out;
 }
 
-/** Les textes dans chaque langue demandée ; une clé que le modèle a oubliée reste absente. */
-export async function translateTexts(from: FormLang, to: FormLang[], texts: Record<string, string>): Promise<Partial<Record<FormLang, Record<string, string>>>> {
+/**
+ * Des lots plutôt qu'un seul appel : un grand formulaire, en arabe surtout,
+ * donne une réponse qui dépasse ce que le modèle peut écrire d'un coup — elle
+ * arrive coupée, et rien n'est traduit. Un lot tient en quelques dizaines de
+ * textes ; un très long texte part seul.
+ */
+const BATCH_KEYS = 30;
+const BATCH_CHARS = 6000;
+const PARALLEL = 3;
+
+function batches(texts: Record<string, string>): Record<string, string>[] {
+  const out: Record<string, string>[] = [];
+  let cur: Record<string, string> = {};
+  let n = 0;
+  let size = 0;
+  for (const [k, v] of Object.entries(texts)) {
+    if (n && (n >= BATCH_KEYS || size + v.length > BATCH_CHARS)) {
+      out.push(cur);
+      cur = {};
+      n = 0;
+      size = 0;
+    }
+    cur[k] = v;
+    n++;
+    size += v.length;
+  }
+  if (n) out.push(cur);
+  return out;
+}
+
+/** Ce que l'équipe lit quand ça échoue : la vraie raison, pas « erreur serveur ». */
+function why(err: unknown): string {
+  if (err instanceof HttpError) return err.message;
+  const e = err as Error;
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'The AI took too long to answer.';
+  if (e instanceof SyntaxError) return 'The AI answer came back cut or malformed.';
+  return e?.message || 'The AI could not translate.';
+}
+
+/** Un lot, avec un second essai : une réponse coupée ou un délai passager ne se reproduit pas forcément. */
+async function oneBatch(from: FormLang, to: FormLang, texts: Record<string, string>): Promise<Record<string, string>> {
+  const run = forTests ?? viaModel;
+  try {
+    return await run(from, to, texts);
+  } catch (err) {
+    if (err instanceof HttpError) throw err; // réglage manquant : réessayer n'y change rien
+    return run(from, to, texts);
+  }
+}
+
+export interface TranslateResult {
+  translations: Partial<Record<FormLang, Record<string, string>>>;
+  /** Combien de textes sont restés sans traduction ; un nouvel essai ne reprend qu'eux. */
+  missing: number;
+  /** Pourquoi, quand des lots ont échoué. */
+  problem?: string;
+}
+
+/**
+ * Les textes dans chaque langue demandée. Ce qui a été traduit est rendu même
+ * si un lot échoue ; si rien n'a pu l'être, l'erreur dit pourquoi.
+ */
+export async function translateTexts(from: FormLang, to: FormLang[], texts: Record<string, string>): Promise<TranslateResult> {
   const clean = Object.fromEntries(Object.entries(texts).filter(([, v]) => v.trim()));
-  const out: Partial<Record<FormLang, Record<string, string>>> = {};
-  if (!Object.keys(clean).length) return out;
+  const translations: Partial<Record<FormLang, Record<string, string>>> = {};
+  const total = Object.keys(clean).length;
+  if (!total) return { translations, missing: 0 };
+  let missing = 0;
+  let problem: string | undefined;
   for (const lang of to) {
     if (lang === from) continue;
-    out[lang] = await (forTests ?? viaModel)(from, lang, clean);
+    const parts = batches(clean);
+    const got: Record<string, string> = {};
+    for (let i = 0; i < parts.length; i += PARALLEL) {
+      const settled = await Promise.allSettled(parts.slice(i, i + PARALLEL).map((part) => oneBatch(from, lang, part)));
+      for (const r of settled) {
+        if (r.status === 'fulfilled') Object.assign(got, r.value);
+        else {
+          if (r.reason instanceof HttpError) throw r.reason;
+          problem ??= why(r.reason);
+        }
+      }
+    }
+    translations[lang] = got;
+    missing += Object.keys(clean).filter((k) => !got[k]).length;
   }
-  return out;
+  if (problem && !Object.values(translations).some((t) => Object.keys(t ?? {}).length)) throw new HttpError(502, `Translation failed: ${problem}`);
+  return { translations, missing, ...(problem ? { problem } : {}) };
 }

@@ -10,7 +10,7 @@
  * rearranged again from anywhere else. For a one-step move they are also
  * simply quicker than aiming.
  */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Icon } from './Icon';
 
 /** Moves `from` to where `to` sits, and gives back the new order. */
@@ -36,28 +36,211 @@ export function nudged<T extends { id: string }>(list: T[], id: string, by: -1 |
 }
 
 export interface Dragging {
+  /** La ligne soulevée, le temps du glisser. */
   id: string | null;
-  start: (id: string) => void;
-  over: (id: string) => void;
-  stop: () => void;
+  /** Sur la poignée : la prendre soulève sa ligne. */
+  handle: (id: string) => (e: ReactPointerEvent) => void;
+  /** Sur chaque élément d'une ligne (une ligne de tableau peut en compter deux). */
+  row: (id: string) => Record<string, string>;
+  /** Sur une zone où l'on peut poser une ligne hors de toute autre (une page vide). */
+  zone: (zoneId: string) => Record<string, string>;
 }
 
+/** Où un élément se trouve sans ce qu'une animation ou un soulèvement lui ajoute. */
+function layoutTop(el: HTMLElement): number {
+  const t = getComputedStyle(el).transform;
+  const shift = t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0;
+  return el.getBoundingClientRect().top - shift;
+}
+
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
+}
+
+const SETTLE = 'transform 170ms cubic-bezier(.2,.7,.3,1)';
+
 /**
- * The drag state of one list.
+ * Le glisser d'une liste : on prend la poignée, la ligne se soulève — ombre,
+ * légèrement agrandie — et suit le pointeur ; les autres s'écartent en douceur
+ * pour lui faire place ; au lâcher, elle se pose dans son emplacement.
  *
- * Kept per list rather than globally: a group's fields and the list that holds
- * the group are two lists, and one shared "what is being dragged" would make
- * hovering a field inside a group move the group.
+ * Au pointeur plutôt qu'au glisser natif du navigateur : celui-ci ne transporte
+ * qu'un fantôme pâle de la poignée, ne se dessine pas, et ne marche pas au doigt.
+ *
+ * L'ordre change pendant le glisser (`onMove`), comme avant ; `onEnd` dit quand
+ * on lâche, pour qui n'enregistre qu'à ce moment-là. `onZone` reçoit une ligne
+ * lâchée sur une zone vide (une page sans question).
+ *
+ * Un état par liste : les champs d'un groupe et la liste qui tient le groupe
+ * sont deux listes, et glisser un champ ne doit pas emporter le groupe.
  */
-export function useDragging(onMove: (fromId: string, toId: string) => void): Dragging {
+export function useDragging(
+  onMove: (fromId: string, toId: string) => void,
+  opts: { onEnd?: () => void; onZone?: (fromId: string, zoneId: string) => void } = {},
+): Dragging {
+  const scope = useId();
   const [id, setId] = useState<string | null>(null);
+  const cb = useRef({ onMove, ...opts });
+  cb.current = { onMove, ...opts };
+  const live = useRef<{ id: string; grab: number; y: number; x: number; scroller: HTMLElement | null; frame: number } | null>(null);
+  const before = useRef<Map<HTMLElement, number> | null>(null);
+
+  const sel = `[data-reorder-scope="${typeof CSS !== 'undefined' ? CSS.escape(scope) : scope}"]`;
+  const rowsOf = (rid?: string) =>
+    Array.from(document.querySelectorAll<HTMLElement>(`${sel}[data-reorder-id]`)).filter((el) => !rid || el.dataset.reorderId === rid);
+
+  /* La ligne soulevée, collée au pointeur. */
+  const place = () => {
+    const l = live.current;
+    if (!l) return;
+    const mine = rowsOf(l.id);
+    if (!mine[0]) return;
+    const dy = l.y - l.grab - layoutTop(mine[0]);
+    for (const el of mine) el.style.transform = `translateY(${dy}px) scale(1.012)`;
+  };
+
+  /* Les autres : de là où elles étaient à leur nouvelle place, en glissant. */
+  useLayoutEffect(() => {
+    const old = before.current;
+    if (!old) return;
+    before.current = null;
+    for (const [el, top] of old) {
+      if (!el.isConnected) continue;
+      el.style.transition = 'none';
+      el.style.transform = '';
+      const delta = top - el.getBoundingClientRect().top;
+      if (!delta) continue;
+      el.style.transform = `translateY(${delta}px)`;
+      void el.offsetHeight;
+      el.style.transition = SETTLE;
+      el.style.transform = '';
+    }
+    place();
+  });
+
+  const tick = () => {
+    const l = live.current;
+    if (!l) return;
+    /* Près d'un bord, la liste défile toute seule. */
+    if (l.scroller) {
+      const r = l.scroller.getBoundingClientRect();
+      const edge = 56;
+      if (l.y < r.top + edge) l.scroller.scrollTop -= Math.ceil((r.top + edge - l.y) / 4);
+      else if (l.y > r.bottom - edge) l.scroller.scrollTop += Math.ceil((l.y - (r.bottom - edge)) / 4);
+    }
+    place();
+
+    /* Passer le milieu d'une voisine, c'est prendre sa place — dans le sens où l'on va. */
+    const mine = rowsOf(l.id);
+    if (mine[0]) {
+      const myTop = layoutTop(mine[0]);
+      const groups = new Map<string, { top: number; bottom: number }>();
+      for (const el of rowsOf()) {
+        const rid = el.dataset.reorderId!;
+        if (rid === l.id) continue;
+        const top = layoutTop(el);
+        const bottom = top + el.offsetHeight;
+        const g = groups.get(rid);
+        groups.set(rid, g ? { top: Math.min(g.top, top), bottom: Math.max(g.bottom, bottom) } : { top, bottom });
+      }
+      let target: string | null = null;
+      let best = 0;
+      for (const [rid, g] of groups) {
+        const mid = (g.top + g.bottom) / 2;
+        const below = g.top > myTop;
+        if (below ? l.y > mid : l.y < mid) {
+          const far = Math.abs(mid - myTop);
+          if (far > best) {
+            best = far;
+            target = rid;
+          }
+        }
+      }
+      if (target) {
+        const snap = new Map<HTMLElement, number>();
+        for (const el of rowsOf()) if (el.dataset.reorderId !== l.id) snap.set(el, layoutTop(el));
+        before.current = snap;
+        cb.current.onMove(l.id, target);
+      }
+    }
+    l.frame = requestAnimationFrame(tick);
+  };
+
+  const end = () => {
+    const l = live.current;
+    if (!l) return;
+    cancelAnimationFrame(l.frame);
+    live.current = null;
+    window.removeEventListener('pointermove', stable.current!.move);
+    window.removeEventListener('pointerup', stable.current!.end);
+    window.removeEventListener('pointercancel', stable.current!.end);
+    document.body.classList.remove('reordering');
+
+    /* Lâchée sur une zone vide, hors de toute ligne : elle y va. */
+    const over = document.elementsFromPoint(l.x, l.y);
+    const onRow = over.some((el) => el instanceof HTMLElement && el.matches(`${sel}[data-reorder-id]`) && el.dataset.reorderId !== l.id);
+    const zone = over.find((el): el is HTMLElement => el instanceof HTMLElement && el.matches(`${sel}[data-reorder-zone]`));
+
+    for (const el of rowsOf(l.id)) {
+      el.style.transition = SETTLE;
+      el.style.transform = '';
+      const done = () => {
+        el.removeAttribute('data-lifted');
+        el.style.transition = '';
+      };
+      el.addEventListener('transitionend', done, { once: true });
+      setTimeout(done, 250);
+    }
+    setId(null);
+    if (zone && !onRow && cb.current.onZone) cb.current.onZone(l.id, zone.dataset.reorderZone!);
+    cb.current.onEnd?.();
+  };
+  function move(e: PointerEvent) {
+    if (!live.current) return;
+    live.current.y = e.clientY;
+    live.current.x = e.clientX;
+  }
+
+  /* Les mêmes fonctions d'un rendu à l'autre : on retire de la fenêtre celles qu'on y a mises.
+     Elles ne lisent que des refs et l'identifiant de la liste, qui ne changent pas. */
+  const stable = useRef<{ move: (e: PointerEvent) => void; end: () => void } | null>(null);
+  if (!stable.current) stable.current = { move, end };
+
+  useEffect(() => () => stable.current!.end(), []);
+
   return {
     id,
-    start: setId,
-    over: (toId) => {
-      if (id) onMove(id, toId);
+    handle: (rid) => (e) => {
+      if (e.button !== 0 || live.current) return;
+      const mine = rowsOf(rid);
+      if (!mine[0]) return;
+      e.preventDefault();
+      e.stopPropagation();
+      for (const el of mine) {
+        el.setAttribute('data-lifted', '');
+        el.style.transition = 'box-shadow 150ms ease';
+      }
+      live.current = {
+        id: rid,
+        grab: e.clientY - layoutTop(mine[0]),
+        y: e.clientY,
+        x: e.clientX,
+        scroller: scrollParent(mine[0]),
+        frame: 0,
+      };
+      document.body.classList.add('reordering');
+      window.addEventListener('pointermove', stable.current!.move);
+      window.addEventListener('pointerup', stable.current!.end);
+      window.addEventListener('pointercancel', stable.current!.end);
+      setId(rid);
+      live.current.frame = requestAnimationFrame(tick);
     },
-    stop: () => setId(null),
+    row: (rid) => ({ 'data-reorder-scope': scope, 'data-reorder-id': rid }),
+    zone: (zid) => ({ 'data-reorder-scope': scope, 'data-reorder-zone': zid }),
   };
 }
 
@@ -83,18 +266,7 @@ export function Grip({
 }) {
   return (
     <span className="row" style={{ gap: 2, flexShrink: 0 }}>
-      <span
-        className="grip"
-        draggable
-        onDragStart={(e) => {
-          // Firefox ne commence pas un glisser sans donnée attachée.
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', id);
-          drag.start(id);
-        }}
-        onDragEnd={drag.stop}
-        title={`Drag to reorder ${label}`}
-      >
+      <span className="grip" onPointerDown={drag.handle(id)} title={`Drag to reorder ${label}`}>
         <Icon name="drag" size={15} />
       </span>
       <span className="nudge">
@@ -114,13 +286,7 @@ export function Grip({
   );
 }
 
-/**
- * A row that accepts a drop.
- *
- * `stopPropagation` on the hover is what makes nesting work: without it, a
- * field hovered inside a group would reach the outer list too, and reordering
- * two fields of a group would move the group.
- */
+/** Une ligne de la liste : ce que le glisser reconnaît et déplace. */
 export function DropRow({
   id,
   drag,
@@ -133,20 +299,7 @@ export function DropRow({
   children: ReactNode;
 }) {
   return (
-    <div
-      className={className}
-      onDragOver={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        drag.over(id);
-      }}
-      onDrop={(e) => {
-        // The order is already set by the hover; stop the page from catching
-        // this and pushing the row to the end.
-        e.stopPropagation();
-        drag.stop();
-      }}
-    >
+    <div className={className} {...drag.row(id)}>
       {children}
     </div>
   );

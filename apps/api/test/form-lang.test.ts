@@ -139,4 +139,48 @@ describe('form languages, end to end', { skip: skipWithoutServer }, () => {
     const founderTry = await app.inject({ method: 'POST', url: '/api/forms/translate', headers: { cookie: founderCookie }, payload: { from: 'fr', to: ['en'], texts: { a: 'b' } } });
     assert.equal(founderTry.statusCode, 401, 'the team only');
   });
+
+  it('translates a big form in batches, keeps what came back, and says what is left', async () => {
+    const calls: number[] = [];
+    let failOnce = true;
+    translateWith(async (_from, to, texts) => {
+      calls.push(Object.keys(texts).length);
+      // Un lot qui échoue deux fois (essai et second essai) : ses textes restent à traduire.
+      if (texts['q45'] && failOnce) {
+        failOnce = calls.length < 4;
+        throw new SyntaxError('Unexpected end of JSON input');
+      }
+      return Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, `${to}:${v}`]));
+    });
+    const texts = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`q${i}`, `Question ${i}`]));
+    texts.long = 'x'.repeat(12_000); // plus long que l'ancienne limite de 5 000
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/forms/translate',
+      headers: { cookie: staffCookie, [CENTER_HEADER]: DEFAULT_CENTER },
+      payload: { from: 'fr', to: ['ar'], texts },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    const body = res.json() as { translations: { ar: Record<string, string> }; missing: number; problem?: string };
+    assert.ok(calls.every((n) => n <= 30), 'no batch over 30 texts');
+    assert.equal(body.translations.ar.q0, 'ar:Question 0');
+    assert.equal(body.translations.ar.long, `ar:${'x'.repeat(12_000)}`);
+    assert.ok(body.missing > 0 && body.missing <= 30, `the failed batch is left: ${body.missing}`);
+    assert.equal(body.translations.ar.q45, undefined);
+    assert.match(body.problem ?? '', /cut or malformed/);
+  });
+
+  it('says why when nothing could be translated', async () => {
+    translateWith(async () => {
+      throw new Error('Anthropic answered 404: model not found');
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/forms/translate',
+      headers: { cookie: staffCookie, [CENTER_HEADER]: DEFAULT_CENTER },
+      payload: { from: 'fr', to: ['en'], texts: { a: 'Bonjour' } },
+    });
+    assert.equal(res.statusCode, 502, res.body);
+    assert.match(res.body, /model not found/);
+  });
 });

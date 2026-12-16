@@ -6,7 +6,6 @@
  * que ce qui lit les questions ajoutées seules (réponses, conditions) suive.
  */
 import { orderedQuestions, type FormField } from '@ceed/shared';
-import type { DragEvent } from 'react';
 import { Grip, moved, nudged, useDragging } from './Reorderable';
 
 interface Ordered {
@@ -31,18 +30,8 @@ export function useQuestionRows<K extends string, T extends Ordered>(form: T, se
   const asItems = ids.map((id) => ({ id }));
   const drag = useDragging((from, to) => apply(moved(asItems, from, to).map((x) => x.id)));
 
-  /** Ce qu'une ligne du tableau reçoit pour accepter qu'on la survole. */
-  const rowProps = (id: string) => ({
-    className: drag.id === id ? 'q-dragging' : undefined,
-    onDragOver: (e: DragEvent) => {
-      e.preventDefault();
-      drag.over(id);
-    },
-    onDrop: (e: DragEvent) => {
-      e.preventDefault();
-      drag.stop();
-    },
-  });
+  /** Ce qu'une ligne du tableau reçoit pour que le glisser la reconnaisse. */
+  const rowProps = (id: string) => ({ ...drag.row(id), className: undefined as string | undefined });
 
   const grip = (id: string, label: string) => {
     const at = ids.indexOf(id);

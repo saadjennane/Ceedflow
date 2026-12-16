@@ -347,6 +347,3 @@
   flex: 1;
   min-width: 0;
 }
-.xp-core tr.q-dragging td {
-  background: var(--wash);
-}

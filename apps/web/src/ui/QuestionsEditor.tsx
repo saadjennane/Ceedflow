@@ -18,6 +18,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { SelectField, TagField, TextField } from './Field';
 import { Icon } from './Icon';
+import { useDragging } from './Reorderable';
 import { ConfirmDialog, useToast } from './Overlays';
 import { TemplateSetting } from './TemplateSetting';
 /* Ses styles, chargés avec lui : l'éditeur sert aussi hors des programmes. */
@@ -63,7 +64,8 @@ export function QuestionsEditor({
   columnToggle?: boolean;
 }) {
   const [openFieldId, setOpenFieldId] = useState<string | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
+  /* Glisser une question : au-dessus d'une autre, elle prend sa place (et sa page) ; lâchée sur une page vide, elle y va. */
+  const drag = useDragging((fromId, toId) => moveField(fromId, toId), { onZone: (fromId, pageId) => paged && moveToPage(fromId, pageId) });
   const [confirmPage, setConfirmPage] = useState<FormPage | null>(null);
   const toast = useToast();
   const paged = value.layout === 'paged';
@@ -261,46 +263,13 @@ export function QuestionsEditor({
               />
             )}
 
-            <div
-              className="rows"
-              style={paged ? { padding: '0 10px 10px' } : undefined}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={() => {
-                if (dragId && paged) moveToPage(dragId, page.id);
-                setDragId(null);
-              }}
-            >
+            <div className="rows" style={paged ? { padding: '0 10px 10px' } : undefined} {...drag.zone(page.id)}>
               {!fields.length && <div className="phase-empty">Drag a question here, or add one.</div>}
               {fields.map((field, at) => (
-                <div
-                  key={field.id}
-                  className={dragId === field.id ? 'rowcard dragging' : 'rowcard'}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (dragId) moveField(dragId, field.id);
-                  }}
-                  onDrop={(e) => {
-                    // The position is already set by the drag; stop the page from
-                    // catching this and pushing the question to the end.
-                    e.stopPropagation();
-                    setDragId(null);
-                  }}
-                >
+                <div key={field.id} className="rowcard" {...drag.row(field.id)}>
                   <div className="rowcard-head">
                     <span className="row" style={{ gap: 2, flexShrink: 0 }}>
-                      <span
-                        className="grip"
-                        draggable
-                        onDragStart={(e) => {
-                          // Firefox ne commence pas un glisser sans donnée attachée.
-                          e.dataTransfer.effectAllowed = 'move';
-                          e.dataTransfer.setData('text/plain', field.id);
-                          setDragId(field.id);
-                        }}
-                        onDragEnd={() => setDragId(null)}
-                        title="Drag to reorder, or onto another page"
-                      >
+                      <span className="grip" onPointerDown={drag.handle(field.id)} title="Drag to reorder, or onto another page">
                         <Icon name="drag" size={15} />
                       </span>
                       <span className="nudge">

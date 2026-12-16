@@ -685,7 +685,6 @@ button.prof-bar:hover { border-color: var(--line-strong); background: var(--wash
 
 .check-item:hover { background: var(--wash); }
 
-.check-item.in-flight { opacity: 0.5; }
 
 .check-item-label {
   flex: 1;
