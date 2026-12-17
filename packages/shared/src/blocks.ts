@@ -162,7 +162,7 @@ export const FIELD_TYPE_LABEL: Record<FieldType, string> = {
   select: 'Single choice',
   multiselect: 'Multiple choice',
   file: 'File upload',
-  consent: 'Agreement (tick box)',
+  consent: 'Consent / agreement (tick box)',
 };
 
 /** Les types qu'une pièce demandée ne propose pas : accepter un texte n'est pas une pièce. */
