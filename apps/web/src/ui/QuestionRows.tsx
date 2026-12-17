@@ -10,6 +10,7 @@ import { useState, type ReactNode } from 'react';
 import { TagField } from './Field';
 import { Icon } from './Icon';
 import { ShowIfSetting } from './ShowIfSetting';
+import { TemplateSetting } from './TemplateSetting';
 import { Grip, moved, nudged, useDragging } from './Reorderable';
 
 interface Ordered {
@@ -96,12 +97,11 @@ export function AddedFieldRows({
   const [ruling, setRuling] = useState(false);
   const choices = f.type === 'select' || f.type === 'multiselect';
   const ruled = ruling || Boolean(f.showIf);
-  const detail = choices || ruled;
   const { className: _ignored, ...attrs } = row as { className?: string };
   void _ignored;
   return (
     <>
-      <tr {...attrs} className={detail ? 'xp-core-has-choices' : undefined}>
+      <tr {...attrs} className="xp-core-has-choices">
         <td>
           <div className="q-cell">
             {grip}
@@ -114,7 +114,11 @@ export function AddedFieldRows({
             value={f.type}
             onChange={(e) => {
               const type = e.target.value as FieldType;
-              onChange({ type, options: type === 'select' || type === 'multiselect' ? (f.options.length ? f.options : ['Choice 1']) : [] });
+              onChange({
+                type,
+                options: type === 'select' || type === 'multiselect' ? (f.options.length ? f.options : ['Choice 1']) : [],
+                ...(type === 'file' ? {} : { template: undefined, templateFormatOnly: undefined }),
+              });
             }}
             aria-label="Answer type"
           >
@@ -158,16 +162,23 @@ export function AddedFieldRows({
           </div>
         </td>
       </tr>
-      {detail && (
-        <tr {...attrs} className="xp-core-choices">
-          <td colSpan={5}>
-            <div className="stack" style={{ gap: 8 }}>
-              {choices && <TagField label="Choices" values={f.options} onChange={(options) => onChange({ options })} placeholder="Type a choice and press Enter" />}
-              {ruled && <ShowIfSetting field={f} all={all} onChange={(p) => onChange({ showIf: p.showIf })} />}
-            </div>
-          </td>
-        </tr>
-      )}
+      {/* Dessous, ce qui la précise : son aide, ses choix, son modèle, sa condition. */}
+      <tr {...attrs} className="xp-core-choices">
+        <td colSpan={5}>
+          <div className="stack" style={{ gap: 8 }}>
+            <input
+              className="input"
+              value={f.help}
+              placeholder={f.type === 'consent' ? 'Help text, optional — a link to the full policy, for instance' : 'Help text, optional — shown under the question'}
+              aria-label="Help text"
+              onChange={(e) => onChange({ help: e.target.value })}
+            />
+            {choices && <TagField label="Choices" values={f.options} onChange={(options) => onChange({ options })} placeholder="Type a choice and press Enter" />}
+            {f.type === 'file' && <TemplateSetting field={f} onChange={onChange} />}
+            {ruled && <ShowIfSetting field={f} all={all} onChange={(p) => onChange({ showIf: p.showIf })} />}
+          </div>
+        </td>
+      </tr>
     </>
   );
 }

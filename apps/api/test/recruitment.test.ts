@@ -216,6 +216,17 @@ describe('recruitment', { skip: skipWithoutServer }, () => {
     assert.equal(ok.statusCode, 201, ok.body);
   });
 
+  it('refuses a malformed email given to an added question, on the server too', async () => {
+    const form = (await staff('GET', `/api/recruitment/jobs/${jobId}`)).json() as { form: Record<string, unknown> };
+    const fields = [{ id: 'fld_ref', type: 'email', label: 'Email de votre référent', help: 'Quelqu’un qui vous connaît bien.', required: false, options: [], showInTable: false, pageId: '' }];
+    assert.equal((await staff('PUT', `/api/recruitment/jobs/${jobId}/form`, { ...form.form, fields })).statusCode, 200);
+    const base = { firstName: 'Nora', lastName: 'K', email: `nora.${mark}@example.test`, cv: { uploadId: await cvFile(jobUploader(jobId)), filename: 'cv.pdf' } };
+    const bad = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_ref: 'pas-une-adresse' } });
+    assert.equal(bad.statusCode, 422, bad.body);
+    const good = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_ref: `ref.${mark}@example.test` } });
+    assert.equal(good.statusCode, 201, good.body);
+  });
+
   it('closes a role: its link stops taking applications', async () => {
     await staff('PATCH', `/api/recruitment/jobs/${jobId}`, { status: 'closed' });
     const res = await call(null, 'POST', `/api/public/jobs/${token}`, { firstName: 'Late', lastName: 'Comer', email: `late.${mark}@example.test` });

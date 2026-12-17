@@ -336,7 +336,16 @@ export function QuestionsEditor({
                       <SelectField
                         label="Answer type"
                         value={field.type}
-                        onChange={(v) => setField(field.id, { type: v as FieldType })}
+                        onChange={(v) => {
+                          const type = v as FieldType;
+                          const choices = type === 'select' || type === 'multiselect';
+                          /* Ce qui n'a plus de sens pour le nouveau type part : des choix sur un texte, un modèle sur une date. */
+                          setField(field.id, {
+                            type,
+                            options: choices ? (field.options.length ? field.options : ['Choice 1']) : [],
+                            ...(type === 'file' ? {} : { template: undefined, templateFormatOnly: undefined }),
+                          });
+                        }}
                         options={types.map((t) => ({ value: t, label: FIELD_TYPE_LABEL[t] }))}
                       />
                       )}

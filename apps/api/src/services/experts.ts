@@ -36,6 +36,8 @@ import {
   type ExpertsConfig,
   type ExpertStatus,
   missingRequired,
+  CONTACT_SAYS,
+  contactProblem,
 } from '@ceed/shared';
 import { randomBytes } from 'node:crypto';
 import { all, db, one } from '../db/client.js';
@@ -520,6 +522,11 @@ export async function joinExperts(joinToken: string, input: ExpertJoinInput): Pr
   if (form.core.consent.shown && form.core.consent.required && !input.shareContact) problems.consent = 'Obligatoire.';
   const answers = shownAnswers(form.fields, input.answers);
   for (const f of missingRequired(form.fields, answers)) problems[f.id] = 'Obligatoire.';
+  /* Une adresse ou un numéro ajoutés au formulaire, mais faux : refusés ici aussi, pas seulement à l'écran. */
+  for (const f of form.fields) {
+    const problem = contactProblem(f.type, answers[f.id]);
+    if (problem) problems[f.id] = CONTACT_SAYS[problem];
+  }
   if (Object.keys(problems).length) throw new HttpError(422, 'Quelques réponses manquent.', problems);
 
   /* Une question que le centre ne pose pas ne s'enregistre pas, même envoyée. */

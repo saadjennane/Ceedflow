@@ -94,6 +94,9 @@ export function ReportingSetup({
   const saveMoments = useSaver<KpiMoment[]>((next) => saveEdition({ moments: next }));
   const saveMessages = useSaver<EditionReporting['messages']>((next) => saveEdition({ messages: next }));
 
+  /* Un indicateur pas encore nommé reste à l'écran sans partir au serveur, qui le refuserait à chaque frappe. */
+  const named = (fields: FormField[]) => fields.filter((f) => f.label.trim());
+
   const setMoment = (id: string, patch: Partial<KpiMoment>) => {
     const next = moments.map((m) => (m.id === id ? { ...m, ...patch } : m));
     setMoments(next);
@@ -142,7 +145,7 @@ export function ReportingSetup({
               onChange={(partial) => {
                 if (!partial.fields) return;
                 setProgramFields(partial.fields);
-                saveProgram(partial.fields);
+                saveProgram(named(partial.fields));
               }}
               emptyText="No indicator yet. Headcount, turnover, pilots signed…"
               profileLink
@@ -158,7 +161,7 @@ export function ReportingSetup({
               onChange={(partial) => {
                 if (!partial.fields) return;
                 setEditionFields(partial.fields);
-                saveEditionFields(partial.fields);
+                saveEditionFields(named(partial.fields));
               }}
               emptyText="Nothing more for this edition."
               profileLink
@@ -179,7 +182,7 @@ export function ReportingSetup({
               onChange={(partial) => {
                 if (!partial.fields) return;
                 setTeamFields(partial.fields);
-                saveTeam(partial.fields);
+                saveTeam(named(partial.fields));
               }}
               emptyText="Nothing measured by CEED yet."
             />

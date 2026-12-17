@@ -1018,6 +1018,10 @@ function FormDrawer({
   const rows = useQuestionRows(form, setForm, EXPERT_CORE_KEYS);
 
   const save = async () => {
+    if (form.fields.some((f) => !f.label.trim())) {
+      toast('Every question you add needs a label.', true);
+      return;
+    }
     setSaving(true);
     try {
       await api.put('/api/experts/settings/form', form);

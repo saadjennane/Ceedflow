@@ -6,7 +6,7 @@
  * report is written below, saved as it is typed so a closed laptop loses
  * nothing, and sent once, whole. It stays between the interlocutor and CEED.
  */
-import { meetingState, pendingConsents, shownFieldIds, type FormField, type FormPage, type OneToOneMeeting, type OrgProfile } from '@ceed/shared';
+import { answerText, meetingState, pendingConsents, shownFieldIds, type FormField, type FormPage, type OneToOneMeeting, type OrgProfile } from '@ceed/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
@@ -96,7 +96,13 @@ export function MeetingPage() {
                   <div key={i}>
                     <div className="eyebrow">{a.label}</div>
                     <div style={{ fontSize: 13, whiteSpace: 'pre-wrap' }}>
-                      {Array.isArray(a.value) ? a.value.join(', ') : typeof a.value === 'object' ? '(file)' : String(a.value)}
+                      {a.value && typeof a.value === 'object' && 'uploadId' in a.value ? (
+                        <a href={`/api/uploads/${(a.value as { uploadId: string }).uploadId}`} target="_blank" rel="noreferrer">
+                          {answerText(a.value)}
+                        </a>
+                      ) : (
+                        answerText(a.value)
+                      )}
                     </div>
                   </div>
                 ))}

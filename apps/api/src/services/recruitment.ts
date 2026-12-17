@@ -29,6 +29,8 @@ import {
   type HrStage,
   type HrTextKey,
   type PublicJob,
+  CONTACT_SAYS,
+  contactProblem,
 } from '@ceed/shared';
 import { randomBytes } from 'node:crypto';
 import { all, db, one } from '../db/client.js';
@@ -413,6 +415,11 @@ export async function applyToJob(applyToken: string, input: HrApplyInput): Promi
   if (form.core.cv.shown && form.core.cv.required && !input.cv) problems.cv = 'Obligatoire.';
   const answers = shownAnswers(form.fields, input.answers);
   for (const f of missingRequired(form.fields, answers)) problems[f.id] = 'Obligatoire.';
+  /* Une adresse ou un numéro ajoutés au formulaire, mais faux : refusés ici aussi, pas seulement à l'écran. */
+  for (const f of form.fields) {
+    const problem = contactProblem(f.type, answers[f.id]);
+    if (problem) problems[f.id] = CONTACT_SAYS[problem];
+  }
   if (Object.keys(problems).length) throw new HttpError(422, 'Quelques réponses manquent.', problems);
 
   /* Les fichiers joints : seulement ceux déposés par ce formulaire. */

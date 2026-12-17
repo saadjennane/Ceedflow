@@ -732,7 +732,9 @@ export async function funnelRoutes(app: FastifyInstance) {
         (await meetingsFor(account.recordId)).some(
           (m) =>
             (upload.uploadedBy === account.recordId && uploadIdsIn(Object.values(m.report)).includes(id)) ||
-            (upload.candidateId === m.candidateId && uploadIdsIn(Object.values(m.prep ?? {})).includes(id)),
+            (upload.candidateId === m.candidateId && uploadIdsIn(Object.values(m.prep ?? {})).includes(id)) ||
+            /* Une pièce jointe de la candidature, que sa page de séance lui montre. */
+            (upload.candidateId === m.candidateId && uploadIdsIn(Object.values(ownCandidacy?.answers ?? {})).includes(id)),
         );
       // The same answer as a missing file: whoever asked has no business
       // knowing that this one exists.
