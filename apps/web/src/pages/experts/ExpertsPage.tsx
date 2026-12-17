@@ -1072,6 +1072,9 @@ function FormDrawer({
               <a className="copy-line-text" href={link} target="_blank" rel="noreferrer">
                 {link}
               </a>
+              <a className="btn sm" href={link} target="_blank" rel="noreferrer">
+                <Icon name="eye" size={13} /> Preview
+              </a>
               <button className="btn sm" onClick={() => navigator.clipboard.writeText(link).then(() => toast('Copied.'), () => undefined)}>
                 <Icon name="copy" size={13} /> Copy
               </button>

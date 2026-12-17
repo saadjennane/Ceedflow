@@ -389,6 +389,14 @@ export function QuestionsEditor({
         ))}
       </div>
 
+      {/* Au bout d'un long formulaire, l'aperçu aussi — sans remonter. */}
+      {toolbar && value.fields.length > 0 && (
+        <div className="row">
+          <div className="spacer" />
+          {toolbar}
+        </div>
+      )}
+
       {confirmPage && (
         <ConfirmDialog
           title={`Remove ${confirmPage.name}?`}
