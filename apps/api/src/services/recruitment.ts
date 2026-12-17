@@ -30,7 +30,7 @@ import {
   type HrTextKey,
   type PublicJob,
   CONTACT_SAYS,
-  contactProblem,
+  contactProblemsOf,
 } from '@ceed/shared';
 import { randomBytes } from 'node:crypto';
 import { all, db, one } from '../db/client.js';
@@ -416,10 +416,7 @@ export async function applyToJob(applyToken: string, input: HrApplyInput): Promi
   const answers = shownAnswers(form.fields, input.answers);
   for (const f of missingRequired(form.fields, answers)) problems[f.id] = 'Obligatoire.';
   /* Une adresse ou un numéro ajoutés au formulaire, mais faux : refusés ici aussi, pas seulement à l'écran. */
-  for (const f of form.fields) {
-    const problem = contactProblem(f.type, answers[f.id]);
-    if (problem) problems[f.id] = CONTACT_SAYS[problem];
-  }
+  for (const [id, problem] of Object.entries(contactProblemsOf(form.fields, answers))) problems[id] = CONTACT_SAYS[problem];
   if (Object.keys(problems).length) throw new HttpError(422, 'Quelques réponses manquent.', problems);
 
   /* Les fichiers joints : seulement ceux déposés par ce formulaire. */
@@ -428,6 +425,22 @@ export async function applyToJob(applyToken: string, input: HrApplyInput): Promi
   for (const f of form.fields.filter((x) => x.type === 'file')) {
     const v = answers[f.id] as HrFile | undefined;
     if (v?.uploadId) answers[f.id] = await checkFile(v, [mine]);
+  }
+  /* Et ceux des groupes (le CV de chaque associé…), entrée par entrée. */
+  for (const g of form.fields.filter((x) => x.type === 'group')) {
+    const files = (g.fields ?? []).filter((c) => c.type === 'file');
+    if (!files.length) continue;
+    const fix = async (entry: Record<string, unknown>) => {
+      const out = { ...entry };
+      for (const c of files) {
+        const v = out[c.id] as HrFile | undefined;
+        if (v?.uploadId) out[c.id] = await checkFile(v, [mine]);
+      }
+      return out;
+    };
+    const v = answers[g.id];
+    if (Array.isArray(v)) answers[g.id] = await Promise.all(v.map((e) => fix((e ?? {}) as Record<string, unknown>)));
+    else if (v && typeof v === 'object') answers[g.id] = await fix(v as Record<string, unknown>);
   }
 
   const shown = (key: HrTextKey) => (form.core[key].shown ? input[key].trim() : '');

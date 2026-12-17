@@ -6,6 +6,7 @@ import {
   type EvaluationMethod,
   type EvaluationScale,
   type OrgProfile,
+  answerText,
 } from '@ceed/shared';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -442,7 +443,7 @@ export function Answer({ value, type }: { value: unknown; type: string }) {
     <p style={{ margin: '2px 0 0', fontSize: 13, whiteSpace: 'pre-wrap' }}>
       {/* A juror reading an application should be able to open the site it
           names, not select and copy it. */}
-      <Linked text={Array.isArray(value) ? value.join(', ') : String(value)} />
+      <Linked text={answerText(value)} />
     </p>
   );
 }

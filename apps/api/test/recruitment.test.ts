@@ -227,6 +227,36 @@ describe('recruitment', { skip: skipWithoutServer }, () => {
     assert.equal(good.statusCode, 201, good.body);
   });
 
+  it('takes a repeatable group: at least one entry when required, each begun entry whole, emails checked inside', async () => {
+    const form = (await staff('GET', `/api/recruitment/jobs/${jobId}`)).json() as { form: Record<string, unknown> };
+    const child = (id: string, type: string, label: string, required: boolean) => ({ id, type, label, help: '', required, options: [], showInTable: false, pageId: '' });
+    const fields = [
+      {
+        ...child('fld_refs', 'group', 'Vos références', true),
+        repeatable: true,
+        each: 'Référence',
+        fields: [child('ref_name', 'short_text', 'Nom', true), child('ref_mail', 'email', 'Email', false)],
+      },
+    ];
+    assert.equal((await staff('PUT', `/api/recruitment/jobs/${jobId}/form`, { ...form.form, fields })).statusCode, 200);
+    const saved = (await staff('GET', `/api/recruitment/jobs/${jobId}`)).json() as { form: { fields: { fields?: unknown[]; repeatable?: boolean; each?: string }[] } };
+    assert.equal(saved.form.fields[0]!.fields?.length, 2, 'the group keeps its questions');
+    assert.equal(saved.form.fields[0]!.repeatable, true);
+    assert.equal(saved.form.fields[0]!.each, 'Référence');
+
+    const base = { firstName: 'Lina', lastName: 'T', email: `lina.${mark}@example.test`, cv: { uploadId: await cvFile(jobUploader(jobId)), filename: 'cv.pdf' } };
+    const none = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_refs: [] } });
+    assert.equal(none.statusCode, 422, 'a required group wants one entry');
+    const half = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_refs: [{ ref_name: 'Omar' }, { ref_mail: `x.${mark}@example.test` }] } });
+    assert.equal(half.statusCode, 422, 'the second entry has no name');
+    const badMail = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_refs: [{ ref_name: 'Omar', ref_mail: 'nope' }] } });
+    assert.equal(badMail.statusCode, 422, 'an email inside the group is checked');
+    const ok = await call(null, 'POST', `/api/public/jobs/${token}`, { ...base, answers: { fld_refs: [{ ref_name: 'Omar', ref_mail: `omar.${mark}@example.test` }, { ref_name: 'Hind' }] } });
+    assert.equal(ok.statusCode, 201, ok.body);
+    const [row] = await all<{ answers: Record<string, unknown> }>('select answers from hr_applicants where lower(email) = $1', [`lina.${mark}@example.test`]);
+    assert.equal((row!.answers.fld_refs as unknown[]).length, 2, 'both entries are kept');
+  });
+
   it('closes a role: its link stops taking applications', async () => {
     await staff('PATCH', `/api/recruitment/jobs/${jobId}`, { status: 'closed' });
     const res = await call(null, 'POST', `/api/public/jobs/${token}`, { firstName: 'Late', lastName: 'Comer', email: `late.${mark}@example.test` });

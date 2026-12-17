@@ -140,6 +140,11 @@ export const FIELD_TYPES = [
   'file',
   /** Une case à cocher pour accepter le texte de la question (données personnelles, règlement…). */
   'consent',
+  /**
+   * Plusieurs questions qui vont ensemble, répétables au besoin : un fondateur
+   * (nom, rôle, LinkedIn), autant de fois qu'il y a de fondateurs.
+   */
+  'group',
 ] as const;
 
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -163,10 +168,14 @@ export const FIELD_TYPE_LABEL: Record<FieldType, string> = {
   multiselect: 'Multiple choice',
   file: 'File upload',
   consent: 'Consent / agreement (tick box)',
+  group: 'Group of questions (repeatable)',
 };
 
+/** Ce qu'une question d'un groupe peut être : pas un groupe dans le groupe, pas une case d'acceptation. */
+export const GROUP_CHILD_TYPES: readonly FieldType[] = FIELD_TYPES.filter((t) => t !== 'group' && t !== 'consent');
+
 /** Les types qu'une pièce demandée ne propose pas : accepter un texte n'est pas une pièce. */
-export const NOT_IN_DELIVERABLES: readonly FieldType[] = ['consent'];
+export const NOT_IN_DELIVERABLES: readonly FieldType[] = ['consent', 'group'];
 
 /** Anything bigger is refused rather than silently truncated. */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -184,7 +193,7 @@ export const showIfSchema = z.object({
 });
 export type ShowIf = z.infer<typeof showIfSchema>;
 
-export const formFieldSchema = z.object({
+const baseFieldSchema = z.object({
   id: z.string(),
   type: z.enum(FIELD_TYPES),
   label: z.string().min(1),
@@ -216,9 +225,37 @@ export const formFieldSchema = z.object({
   i18n: fieldI18nMapSchema,
 });
 
-/* Une case d'acceptation non cochée n'est pas une réponse. */
-const blankAnswer = (value: unknown): boolean =>
-  value === null || value === undefined || value === false || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length);
+export const formFieldSchema = baseFieldSchema.extend({
+  /** Un groupe : ses questions à lui. La réponse est un objet { idQuestion: valeur }, ou une liste d'objets s'il se répète. */
+  fields: z.array(baseFieldSchema).optional(),
+  /** Un groupe qu'on remplit autant de fois qu'il faut (trois fondateurs, cinq associés). */
+  repeatable: z.boolean().optional(),
+  /** Le nom d'une entrée, au singulier : « Fondateur » — on lit « Fondateur 1 », « Fondateur 2 ». */
+  each: z.string().optional(),
+});
+
+/*
+ * Une case d'acceptation non cochée n'est pas une réponse, et un groupe dont
+ * rien n'est rempli non plus — d'où la descente dans les objets et les listes
+ * (un fichier, lui, compte dès qu'il est là).
+ */
+const blankAnswer = (value: unknown): boolean => {
+  if (value === null || value === undefined || value === false) return true;
+  if (typeof value === 'string') return !value.trim();
+  if (Array.isArray(value)) return value.every(blankAnswer);
+  if (typeof value === 'object') return !('uploadId' in value) && Object.values(value).every(blankAnswer);
+  return false;
+};
+
+/** Les entrées d'un groupe où quelque chose est rempli — une entrée vide n'existe pas. */
+export function groupEntries(field: Pick<FormField, 'repeatable'>, value: unknown): Record<string, unknown>[] {
+  const list = field.repeatable ? (Array.isArray(value) ? value : []) : value && typeof value === 'object' && !Array.isArray(value) ? [value] : [];
+  return list.filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object' && !blankAnswer(e));
+}
+
+/** Une entrée commencée à qui il manque une question obligatoire du groupe. */
+const groupIncomplete = (field: FormField, value: unknown): boolean =>
+  field.type === 'group' && groupEntries(field, value).some((e) => (field.fields ?? []).some((c) => c.required && blankAnswer(e[c.id])));
 
 /** Une règle tenue par une réponse donnée. */
 export function conditionMet(rule: ShowIf, value: unknown): boolean {
@@ -321,7 +358,8 @@ export function formProgress(fields: readonly FormField[], answers: Record<strin
 /** Les questions obligatoires restées vides, parmi celles qu'on voit. */
 export function missingRequired(fields: readonly FormField[], answers: Record<string, unknown>): FormField[] {
   const shown = shownFieldIds(fields, answers);
-  return fields.filter((f) => f.required && shown.has(f.id) && blankAnswer(answers[f.id]));
+  /* Un groupe : au moins une entrée s'il est obligatoire, et chaque entrée commencée complète. */
+  return fields.filter((f) => shown.has(f.id) && ((f.required && blankAnswer(answers[f.id])) || groupIncomplete(f, answers[f.id])));
 }
 
 /**
@@ -334,14 +372,41 @@ export function pendingConsents(fields: readonly FormField[], answers: Record<st
   return fields.filter((f) => f.type === 'consent' && f.required && shown.has(f.id) && answers[f.id] !== true);
 }
 
+/**
+ * Les adresses et numéros faux d'un formulaire, question par question — y
+ * compris dans chaque entrée d'un groupe (le problème est rangé sous le groupe).
+ */
+export function contactProblemsOf(fields: readonly FormField[], answers: Record<string, unknown>): Record<string, Exclude<ContactProblem, ''>> {
+  const out: Record<string, Exclude<ContactProblem, ''>> = {};
+  for (const f of fields) {
+    if (f.type === 'group') {
+      for (const entry of groupEntries(f, answers[f.id])) {
+        for (const c of f.fields ?? []) {
+          const problem = contactProblem(c.type, entry[c.id]);
+          if (problem) out[f.id] = problem;
+        }
+      }
+      continue;
+    }
+    const problem = contactProblem(f.type, answers[f.id]);
+    if (problem) out[f.id] = problem;
+  }
+  return out;
+}
+
 /** Une réponse en texte, pour la lire dans une fiche ou un tableau. */
 export function answerText(value: unknown): string {
   if (value === true) return '✓ Accepted';
   if (value === false || value === null || value === undefined) return '';
-  if (Array.isArray(value)) return value.map(answerText).filter(Boolean).join(', ');
+  if (Array.isArray(value)) {
+    /* Des entrées de groupe (trois fondateurs) se séparent plus nettement que des choix. */
+    const entries = value.some((v) => v && typeof v === 'object' && !('filename' in v));
+    return value.map(answerText).filter(Boolean).join(entries ? ' ; ' : ', ');
+  }
   if (typeof value === 'object') {
-    /* Un fichier se lit par son nom ; un autre objet n'a rien à montrer tel quel. */
-    return 'filename' in value ? String((value as { filename: unknown }).filename) : '';
+    /* Un fichier se lit par son nom ; une entrée de groupe, par ses réponses. */
+    if ('filename' in value) return String((value as { filename: unknown }).filename);
+    return Object.values(value).map(answerText).filter(Boolean).join(' · ');
   }
   return String(value);
 }

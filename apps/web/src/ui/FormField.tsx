@@ -1,6 +1,7 @@
-import { MAX_UPLOAD_BYTES, acceptedExtensions, answerText, contactProblem, extensionOf, type FormField } from '@ceed/shared';
+import { MAX_UPLOAD_BYTES, acceptedExtensions, answerText, contactProblem, extensionOf, type DeliverableItem, type FormField } from '@ceed/shared';
 import { useState } from 'react';
 import { useLang } from '../lib/lang';
+import { DeliverableItemInput } from './DeliverableItemInput';
 import { Icon } from './Icon';
 
 /* ------------------------------------------------------------------ */
@@ -47,6 +48,20 @@ export function FormFieldInput({
     const at = field.options.indexOf(o);
     return labels && at >= 0 ? (labels[at] ?? o) : o;
   };
+
+  /* Un groupe de questions, répétable ou non : les mêmes cartes que les pièces demandées. */
+  if (field.type === 'group') {
+    return (
+      <DeliverableItemInput
+        item={{ ...field, kind: 'group', fields: field.fields ?? [], repeatable: Boolean(field.repeatable), each: field.each ?? '' } as DeliverableItem}
+        value={value}
+        onChange={onChange}
+        readOnly={readOnly}
+        error={error}
+        uploadUrl={uploadUrl}
+      />
+    );
+  }
 
   /* Une acceptation : la case et son texte sur une ligne — le texte est la question. */
   if (field.type === 'consent') {

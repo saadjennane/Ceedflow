@@ -8,7 +8,7 @@ import {
   editionTakesInput,
   setOutcomeInput,
   submitApplicationInput,
-  contactProblem,
+  contactProblemsOf,
   CONTACT_SAYS,
   contactProblemsIn,
   type DeliverableConfig,
@@ -511,10 +511,7 @@ export async function funnelRoutes(app: FastifyInstance) {
     /* Et ce qui est là mais ne peut servir à rien : une adresse fautive sur une
        candidature, c'est l'accusé de réception qui ne part pas, et personne ne
        s'en aperçoit avant le jour où elle comptait. */
-    for (const field of config.fields) {
-      const problem = contactProblem(field.type, input.answers[field.id]);
-      if (problem) missing[`answers.${field.id}`] = CONTACT_SAYS[problem];
-    }
+    for (const [id, problem] of Object.entries(contactProblemsOf(config.fields, input.answers))) missing[`answers.${id}`] = CONTACT_SAYS[problem];
     if (Object.keys(missing).length) throw new HttpError(422, 'Some answers are missing.', missing);
 
     /* Reprendre ce qu'on a envoyé : les réponses remplacent les anciennes, sur

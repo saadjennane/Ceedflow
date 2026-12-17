@@ -13,6 +13,7 @@ import {
   localField,
   localText,
   orderedQuestions,
+  missingRequired,
   pendingConsents,
   shownFieldIds,
   type ExpertCoreKey,
@@ -142,7 +143,8 @@ function Join() {
     const pending = word.trim() ? [...others, word.trim()] : others;
     if (on('skills') && form.core.skills.required && !skillIds.length && !pending.length) problems.skills = say('Choisissez au moins un domaine.', 'Pick at least one area.', 'اختر مجالًا واحدًا على الأقل.');
     if (on('consent') && form.core.consent.required && !share) problems.consent = required;
-    for (const f of form.fields) if (f.required && shown.has(f.id) && (answers[f.id] === undefined || answers[f.id] === '' || (Array.isArray(answers[f.id]) && !(answers[f.id] as unknown[]).length))) problems[f.id] = required;
+    /* La même règle que le serveur : questions cachées exclues, groupes vérifiés entrée par entrée. */
+    for (const f of missingRequired(form.fields, answers)) problems[f.id] = required;
     setErrors(problems);
     if (Object.keys(problems).length) return;
     setSending(true);

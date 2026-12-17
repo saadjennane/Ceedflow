@@ -14,6 +14,7 @@ import {
   type FormField,
   type KpiMoment,
   type ReportingView,
+  FIELD_TYPES,
 } from '@ceed/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
@@ -94,6 +95,8 @@ export function ReportingSetup({
   const saveMoments = useSaver<KpiMoment[]>((next) => saveEdition({ moments: next }));
   const saveMessages = useSaver<EditionReporting['messages']>((next) => saveEdition({ messages: next }));
 
+  /* Un indicateur est une valeur : pas de groupe de questions. */
+  const KPI_TYPES = FIELD_TYPES.filter((t) => t !== 'group');
   /* Un indicateur pas encore nommé reste à l'écran sans partir au serveur, qui le refuserait à chaque frappe. */
   const named = (fields: FormField[]) => fields.filter((f) => f.label.trim());
 
@@ -141,6 +144,7 @@ export function ReportingSetup({
             <QuestionsEditor
               /* Des indicateurs, sur une seule page : pas de choix de mise en page qui ne ferait rien. */
               layoutChoice={false}
+              types={KPI_TYPES}
               value={{ layout: 'single', pages: [], fields: programFields }}
               onChange={(partial) => {
                 if (!partial.fields) return;
@@ -157,6 +161,7 @@ export function ReportingSetup({
             <QuestionsEditor
               /* Des indicateurs, sur une seule page : pas de choix de mise en page qui ne ferait rien. */
               layoutChoice={false}
+              types={KPI_TYPES}
               value={{ layout: 'single', pages: [], fields: editionFields }}
               onChange={(partial) => {
                 if (!partial.fields) return;
@@ -178,6 +183,7 @@ export function ReportingSetup({
             <QuestionsEditor
               /* Des indicateurs, sur une seule page : pas de choix de mise en page qui ne ferait rien. */
               layoutChoice={false}
+              types={KPI_TYPES}
               value={{ layout: 'single', pages: [], fields: teamFields }}
               onChange={(partial) => {
                 if (!partial.fields) return;

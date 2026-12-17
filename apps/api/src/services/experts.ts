@@ -37,7 +37,7 @@ import {
   type ExpertStatus,
   missingRequired,
   CONTACT_SAYS,
-  contactProblem,
+  contactProblemsOf,
 } from '@ceed/shared';
 import { randomBytes } from 'node:crypto';
 import { all, db, one } from '../db/client.js';
@@ -92,7 +92,7 @@ export async function saveExpertForm(centerId: string, raw: unknown): Promise<Ex
   await settingsOf(centerId);
   const form = parseExpertForm(raw);
   /* Pas de fichier : le formulaire est ouvert à tous, sans compte pour déposer. */
-  form.fields = form.fields.filter((f) => f.type !== 'file');
+  form.fields = form.fields.filter((f) => f.type !== 'file').map((f) => (f.fields ? { ...f, fields: f.fields.filter((c) => c.type !== 'file') } : f));
   await all('update expert_settings set form = $2::jsonb, updated_at = now() where center_id = $1', [centerId, form]);
   return form;
 }
@@ -523,10 +523,7 @@ export async function joinExperts(joinToken: string, input: ExpertJoinInput): Pr
   const answers = shownAnswers(form.fields, input.answers);
   for (const f of missingRequired(form.fields, answers)) problems[f.id] = 'Obligatoire.';
   /* Une adresse ou un numéro ajoutés au formulaire, mais faux : refusés ici aussi, pas seulement à l'écran. */
-  for (const f of form.fields) {
-    const problem = contactProblem(f.type, answers[f.id]);
-    if (problem) problems[f.id] = CONTACT_SAYS[problem];
-  }
+  for (const [id, problem] of Object.entries(contactProblemsOf(form.fields, answers))) problems[id] = CONTACT_SAYS[problem];
   if (Object.keys(problems).length) throw new HttpError(422, 'Quelques réponses manquent.', problems);
 
   /* Une question que le centre ne pose pas ne s'enregistre pas, même envoyée. */

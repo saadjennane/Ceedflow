@@ -1018,7 +1018,7 @@ function FormDrawer({
   const rows = useQuestionRows(form, setForm, EXPERT_CORE_KEYS);
 
   const save = async () => {
-    if (form.fields.some((f) => !f.label.trim())) {
+    if (form.fields.some((f) => !f.label.trim() || (f.fields ?? []).some((c) => !c.label.trim()))) {
       toast('Every question you add needs a label.', true);
       return;
     }

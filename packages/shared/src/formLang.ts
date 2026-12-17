@@ -88,6 +88,8 @@ export function localField<F extends Localizable>(field: F, lang: FormLang, base
     label: t?.label?.trim() || field.label,
     help: t?.help?.trim() || field.help,
     optionLabels: field.options.map((o, i) => t?.options?.[i]?.trim() || o),
+    /* Les questions d'un groupe se lisent dans la même langue. */
+    ...((field as { fields?: Localizable[] }).fields ? { fields: (field as unknown as { fields: Localizable[] }).fields.map((c) => localField(c, lang, baseLang)) } : {}),
   };
 }
 

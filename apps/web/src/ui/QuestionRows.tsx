@@ -5,12 +5,13 @@
  * L'ordre est gardé dans `order` ; `fields` est rangé dans le même ordre, pour
  * que ce qui lit les questions ajoutées seules (réponses, conditions) suive.
  */
-import { FIELD_TYPE_LABEL, orderedQuestions, type FieldType, type FormField } from '@ceed/shared';
+import { FIELD_TYPE_LABEL, GROUP_CHILD_TYPES, orderedQuestions, type FieldType, type FormField } from '@ceed/shared';
 import { useState, type ReactNode } from 'react';
 import { TagField } from './Field';
 import { Icon } from './Icon';
 import { ShowIfSetting } from './ShowIfSetting';
 import { TemplateSetting } from './TemplateSetting';
+import { GroupSetting, groupEnd, groupStart } from './GroupSetting';
 import { Grip, moved, nudged, useDragging } from './Reorderable';
 
 interface Ordered {
@@ -118,6 +119,7 @@ export function AddedFieldRows({
                 type,
                 options: type === 'select' || type === 'multiselect' ? (f.options.length ? f.options : ['Choice 1']) : [],
                 ...(type === 'file' ? {} : { template: undefined, templateFormatOnly: undefined }),
+                ...(type === 'group' ? groupStart(f) : groupEnd),
               });
             }}
             aria-label="Answer type"
@@ -175,6 +177,7 @@ export function AddedFieldRows({
             />
             {choices && <TagField label="Choices" values={f.options} onChange={(options) => onChange({ options })} placeholder="Type a choice and press Enter" />}
             {f.type === 'file' && <TemplateSetting field={f} onChange={onChange} />}
+            {f.type === 'group' && <GroupSetting field={f} types={GROUP_CHILD_TYPES.filter((t) => types.includes(t))} onChange={onChange} />}
             {ruled && <ShowIfSetting field={f} all={all} onChange={(p) => onChange({ showIf: p.showIf })} />}
           </div>
         </td>

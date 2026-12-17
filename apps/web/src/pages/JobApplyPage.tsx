@@ -13,6 +13,7 @@ import {
   localField,
   localText,
   orderedQuestions,
+  missingRequired,
   pendingConsents,
   shownFieldIds,
   type FormField,
@@ -163,10 +164,8 @@ export function JobApplyPage() {
     for (const key of HR_TEXT_KEYS) if (on(key) && form.core[key].required && !core[key].trim()) problems[key] = required;
     if (on('email') && core.email.trim() && !/^\S+@\S+\.\S+$/.test(core.email.trim())) problems.email = say('Une adresse email valide.', 'A valid email address.', 'عنوان بريد إلكتروني صالح.');
     if (on('cv') && form.core.cv.required && !cv) problems.cv = required;
-    for (const f of form.fields) {
-      const v = answers[f.id];
-      if (f.required && shown.has(f.id) && (v === undefined || v === '' || (Array.isArray(v) && !v.length))) problems[f.id] = required;
-    }
+    /* La même règle que le serveur : questions cachées exclues, groupes vérifiés entrée par entrée. */
+    for (const f of missingRequired(form.fields, answers)) problems[f.id] = required;
     setErrors(problems);
     if (Object.keys(problems).length) return;
     setSending(true);

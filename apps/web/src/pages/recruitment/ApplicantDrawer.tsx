@@ -21,7 +21,7 @@ const cvField = (required = false): FormField => ({ id: 'cv', type: 'file', labe
 function shown(value: unknown): React.ReactNode {
   if (value === null || value === undefined || value === '' || value === false) return <span className="faint">—</span>;
   if (value === true) return answerText(value);
-  if (Array.isArray(value)) return value.join(', ') || <span className="faint">—</span>;
+  if (Array.isArray(value)) return answerText(value) || <span className="faint">—</span>;
   if (typeof value === 'object' && 'uploadId' in (value as object)) {
     const f = value as HrFile;
     return (
@@ -30,7 +30,7 @@ function shown(value: unknown): React.ReactNode {
       </a>
     );
   }
-  return <span style={{ whiteSpace: 'pre-wrap' }}>{String(value)}</span>;
+  return <span style={{ whiteSpace: 'pre-wrap' }}>{answerText(value)}</span>;
 }
 
 export function ApplicantDrawer({ id, stages, canWrite, onClose, onChanged }: { id: string; stages: HrStage[]; canWrite: boolean; onClose: () => void; onChanged: () => void }) {

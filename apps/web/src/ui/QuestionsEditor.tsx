@@ -21,6 +21,7 @@ import { Icon } from './Icon';
 import { useDragging } from './Reorderable';
 import { ConfirmDialog, useToast } from './Overlays';
 import { TemplateSetting } from './TemplateSetting';
+import { GroupSetting, groupEnd, groupStart } from './GroupSetting';
 /* Ses styles, chargés avec lui : l'éditeur sert aussi hors des programmes. */
 import './programs.css';
 import { ShowIfBadge, ShowIfSetting } from './ShowIfSetting';
@@ -85,6 +86,7 @@ export function QuestionsEditor({
       showInTable: false,
       pageId,
     };
+    if (type === 'group') Object.assign(field, groupStart(field));
     // A new question lands at the end of its own page, not at the end of the form.
     const list = [...value.fields];
     const lastOfPage = list.map((f) => f.pageId).lastIndexOf(pageId);
@@ -344,6 +346,7 @@ export function QuestionsEditor({
                             type,
                             options: choices ? (field.options.length ? field.options : ['Choice 1']) : [],
                             ...(type === 'file' ? {} : { template: undefined, templateFormatOnly: undefined }),
+                            ...(type === 'group' ? groupStart(field) : groupEnd),
                           });
                         }}
                         options={types.map((t) => ({ value: t, label: FIELD_TYPE_LABEL[t] }))}
@@ -365,6 +368,7 @@ export function QuestionsEditor({
                           placeholder="Add an option"
                         />
                       )}
+                      {field.type === 'group' && <GroupSetting field={field} onChange={(partial) => setField(field.id, partial)} />}
                       <ShowIfSetting field={field} all={value.fields} onChange={(partial) => setField(field.id, partial)} />
                       {field.type === 'file' && <TemplateSetting field={field} onChange={(partial) => setField(field.id, partial)} />}
                       {/* Reliée à la fiche : reprise à l'ouverture, recopiée à l'envoi. */}

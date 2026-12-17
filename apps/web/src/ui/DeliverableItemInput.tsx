@@ -42,11 +42,13 @@ function Entry({
   onChange,
   readOnly,
   flag = false,
+  uploadUrl,
 }: {
   item: DeliverableItem;
   value: unknown;
   onChange: (next: unknown) => void;
   readOnly: boolean;
+  uploadUrl?: string;
   /** Commencée : ce qui y manque encore se voit, champ par champ. */
   flag?: boolean;
 }) {
@@ -60,6 +62,7 @@ function Entry({
         value={value}
         readOnly={readOnly}
         onChange={onChange}
+        uploadUrl={uploadUrl}
       />
     );
   }
@@ -72,6 +75,7 @@ function Entry({
           field={field}
           value={values[field.id] ?? null}
           readOnly={readOnly}
+          uploadUrl={uploadUrl}
           error={flag && field.required && emptyValue(values[field.id]) ? t('field.missing') : undefined}
           onChange={(v) => onChange({ ...values, [field.id]: v })}
         />
@@ -86,6 +90,7 @@ export function DeliverableItemInput({
   onChange,
   readOnly = false,
   error,
+  uploadUrl,
 }: {
   item: DeliverableItem;
   value: unknown;
@@ -93,13 +98,17 @@ export function DeliverableItemInput({
   readOnly?: boolean;
   /** Ce que le serveur a refusé de cette pièce. */
   error?: string;
+  /** Où déposer un fichier sans compte (le formulaire d'un poste). */
+  uploadUrl?: string;
 }) {
   const { t, lang } = useLang();
+  /* Les cartes encore vides — déclarées avant tout retour, pour que cocher « répétable » ne change pas l'ordre des hooks. */
+  const [blanks, setBlanks] = useState(0);
 
   /* A plain field is exactly what it always was. Everything below is for the
      three shapes that are not. */
   if (!item.repeatable && item.kind !== 'group') {
-    return <FormFieldInput field={item as FormField} value={value} readOnly={readOnly} error={error} onChange={onChange} />;
+    return <FormFieldInput field={item as FormField} value={value} readOnly={readOnly} error={error} onChange={onChange} uploadUrl={uploadUrl} />;
   }
 
   const heading = (
@@ -127,7 +136,7 @@ export function DeliverableItemInput({
         {heading}
         {item.help && <div className="help">{item.help}</div>}
         <div className={error ? 'stack bad-group card-pad' : 'stack'} style={{ gap: 10, marginTop: 6 }}>
-          <Entry item={item} value={value} onChange={onChange} readOnly={readOnly} flag={!readOnly && !isBlank(item, value)} />
+          <Entry item={item} value={value} onChange={onChange} readOnly={readOnly} flag={!readOnly && !isBlank(item, value)} uploadUrl={uploadUrl} />
         </div>
         {error && <div className="err">{error}</div>}
       </div>
@@ -141,7 +150,6 @@ export function DeliverableItemInput({
      associé in the file, holding it incomplete for a reason nobody could see.
      Which is exactly what it did before this. */
   const entries = Array.isArray(value) ? value : [];
-  const [blanks, setBlanks] = useState(0);
   const waiting = readOnly ? 0 : Math.max(blanks, entries.length ? 0 : 1);
   const shown = [...entries, ...Array.from({ length: waiting }, () => emptyEntry(item))];
 
@@ -197,13 +205,14 @@ export function DeliverableItemInput({
                 value={entry}
                 readOnly={readOnly}
                 flag={!readOnly && index < entries.length}
+                uploadUrl={uploadUrl}
                 onChange={(next) => edit(index, next)}
               />
             </div>
           ) : (
             <div className="row" key={index} style={{ gap: 6 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <Entry item={item} value={entry} readOnly={readOnly} onChange={(next) => edit(index, next)} />
+                <Entry item={item} value={entry} readOnly={readOnly} uploadUrl={uploadUrl} onChange={(next) => edit(index, next)} />
               </div>
               {!readOnly && shown.length > 1 && (
                 <button
