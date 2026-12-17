@@ -116,7 +116,7 @@ export function AddedFieldRows({
               const type = e.target.value as FieldType;
               onChange({ type, options: type === 'select' || type === 'multiselect' ? (f.options.length ? f.options : ['Choice 1']) : [] });
             }}
-            aria-label="Kind"
+            aria-label="Answer type"
           >
             {types.map((t) => (
               <option key={t} value={t}>
@@ -152,7 +152,7 @@ export function AddedFieldRows({
             >
               <Icon name="filter" size={13} />
             </button>
-            <button className="btn ghost icon sm" aria-label="Delete question" onClick={onRemove}>
+            <button className="btn ghost icon sm" aria-label="Remove question" onClick={onRemove}>
               <Icon name="trash" size={13} />
             </button>
           </div>

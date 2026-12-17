@@ -5,7 +5,7 @@
  * before the session, the interlocutor and CEED correct or complete it. Read
  * only once it is locked for whoever may no longer change it.
  */
-import { shownFieldIds, type FormField, type FormPage } from '@ceed/shared';
+import { pendingConsents, shownFieldIds, type FormField, type FormPage } from '@ceed/shared';
 import { useState } from 'react';
 import { ApiError } from '../lib/api';
 import { FormFieldInput } from './FormField';
@@ -21,6 +21,7 @@ export function PrepForm({
   sendLabel,
   saveLabel = 'Save',
   savedSay = 'Saved.',
+  consentSay = 'Tick the required boxes to send.',
 }: {
   pages: { page: FormPage; fields: FormField[] }[];
   answers: Record<string, unknown>;
@@ -31,6 +32,8 @@ export function PrepForm({
   sendLabel?: string;
   saveLabel?: string;
   savedSay?: string;
+  /** Ce qui dit pourquoi l'envoi attend, dans la langue de la page. */
+  consentSay?: string;
 }) {
   const [answers, setAnswers] = useState<Record<string, unknown>>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -63,6 +66,9 @@ export function PrepForm({
     }
   };
 
+  /* Les acceptations obligatoires : tant qu'une n'est pas cochée, l'envoi attend (l'enregistrement, non). */
+  const waiting = pendingConsents(pages.flatMap((p) => p.fields), answers).length > 0;
+
   return (
     <div className="stack" style={{ gap: 10 }}>
       {pages.map(({ page, fields }) => (
@@ -85,8 +91,9 @@ export function PrepForm({
         <button className={sendLabel ? 'btn' : 'btn primary'} disabled={busy || !dirty} onClick={() => save(false)}>
           {saveLabel}
         </button>
+        {sendLabel && waiting && <span className="hint">{consentSay}</span>}
         {sendLabel && (
-          <button className="btn primary" disabled={busy} onClick={() => save(true)}>
+          <button className="btn primary" disabled={busy || waiting} onClick={() => save(true)}>
             <Icon name="send" size={13} /> {sendLabel}
           </button>
         )}

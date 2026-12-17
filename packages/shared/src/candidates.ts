@@ -210,6 +210,8 @@ export const submitApplicationInput = z
     answers: z.record(z.unknown()).default({}),
     /** Ids of the eligibility criteria ticked. */
     acknowledged: z.array(z.string()).default([]),
+    /** Changer la candidature que l'organisation `orgId` a déjà envoyée, quand l'appel le permet. */
+    edit: z.boolean().default(false),
   })
   .refine((v) => Boolean(v.orgId) || Boolean(v.newOrg?.name), {
     message: 'Tell us which organisation is applying.',

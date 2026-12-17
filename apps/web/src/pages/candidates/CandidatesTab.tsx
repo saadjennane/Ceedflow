@@ -147,7 +147,8 @@ export function CandidatesTab({
     if (key === 'lang') return langOf(candidate);
     if (key === 'submittedAt') return candidate.submittedAt;
     const raw = candidate.answers[key];
-    if (Array.isArray(raw) || typeof raw === 'boolean') return answerText(raw);
+    /* Une liste, une case cochée, un fichier : lus comme partout ailleurs, jamais « [object Object] ». */
+    if (Array.isArray(raw) || typeof raw === 'boolean' || (raw && typeof raw === 'object')) return answerText(raw);
     return (raw as string | number) ?? '';
   };
 

@@ -81,6 +81,7 @@ export function KpiMeasurePage() {
             readOnly={false}
             saveLabel="Enregistrer le brouillon"
             sendLabel={data.submittedAt ? 'Mettre à jour' : 'Envoyer'}
+            consentSay="Cochez les cases obligatoires pour envoyer."
             savedSay="Enregistré."
             onSave={async (answers, send) => {
               page.set(await api.put<Page>(url, { answers, submit: send }));

@@ -66,7 +66,7 @@ import { workspaceGuard } from './guard.js';
 import { centerOfJobUpload } from '../services/recruitment.js';
 import { DEFAULT_CENTER, centersOf, centersOfAccount, inCenter, isGlobalAdmin, programOfBlock } from '../services/centers.js';
 import { notify, teamOfCenter } from '../services/notifications.js';
-import { meetingsFor } from '../services/oneToOne.js';
+import { meetingsFor, prepUploadsOf } from '../services/oneToOne.js';
 
 const scoreInput = z.object({
   candidateId: z.string(),
@@ -119,6 +119,39 @@ async function intakeForBlock(blockId: string) {
   if (!track) return null;
   const candidates = await repo.listCandidates(context.editionId, context.trackId);
   return { context, track, candidates, intake: await intakeFor(track, blockId, candidates) };
+}
+
+/**
+ * Three layers, from the outside in: the edition decides whether this door
+ * exists at all, the block decides whether it is switched on, and its own
+ * window decides whether it is open today. A draft edition and an unpublished
+ * block give the same answer as a wrong link, because neither is something a
+ * stranger should learn about; a closed call says so, and says when.
+ */
+const formState = (edition: { status: EditionStatus } | null, block: { type: 'application'; config: ApplicationConfig }) => {
+  // A brick with nothing in it has no public existence, exactly like a draft
+  // edition: the link resolves to nothing rather than to an empty form.
+  const status = blockStatus(block);
+  if (!edition || !editionIsVisible(edition.status) || status === 'not_configured') return null;
+  if (!editionTakesInput(edition.status)) return 'closed' as const;
+  return status === 'live' ? ('open' as const) : status === 'scheduled' ? ('not_open' as const) : ('closed' as const);
+};
+
+/**
+ * La candidature qu'une organisation a déjà envoyée à cet appel, quand on peut
+ * encore la changer : le programme le permet, l'appel est ouvert, et la
+ * personne tient cette organisation. Sinon, un refus qui dit pourquoi.
+ */
+async function editableCandidacy(found: NonNullable<Awaited<ReturnType<typeof repo.findPublicForm>>>, recordId: string, orgId: string) {
+  const config = found.block.config as ApplicationConfig;
+  if (!config.allowEditAfterSubmit) throw new HttpError(403, 'This call does not let you change an application once sent.');
+  if (formState(found.edition, { type: 'application', config }) !== 'open') {
+    throw new HttpError(403, config.closedMessage || 'This call for applications is closed.');
+  }
+  if (!orgId || !(await dir.accessOf(recordId, orgId))) throw new HttpError(403, 'You can only change an application of an organisation you belong to.');
+  const sent = (await repo.listCandidates(found.editionId)).find((c) => c.orgId === orgId && c.originBlockId === found.block.id);
+  if (!sent) throw new HttpError(404, 'This organisation has not applied to this call yet.');
+  return sent;
 }
 
 export async function funnelRoutes(app: FastifyInstance) {
@@ -316,21 +349,6 @@ export async function funnelRoutes(app: FastifyInstance) {
 
   /* ---------------- public application form ---------------- */
 
-  /**
-   * Three layers, from the outside in: the edition decides whether this door
-   * exists at all, the block decides whether it is switched on, and its own
-   * window decides whether it is open today. A draft edition and an unpublished
-   * block give the same answer as a wrong link, because neither is something a
-   * stranger should learn about; a closed call says so, and says when.
-   */
-  const formState = (edition: { status: EditionStatus } | null, block: { type: 'application'; config: ApplicationConfig }) => {
-    // A brick with nothing in it has no public existence, exactly like a draft
-    // edition: the link resolves to nothing rather than to an empty form.
-    const status = blockStatus(block);
-    if (!edition || !editionIsVisible(edition.status) || status === 'not_configured') return null;
-    if (!editionTakesInput(edition.status)) return 'closed' as const;
-    return status === 'live' ? ('open' as const) : status === 'scheduled' ? ('not_open' as const) : ('closed' as const);
-  };
 
   /**
    * Le formulaire tel qu'on le sert, en un seul endroit.
@@ -362,6 +380,8 @@ export async function funnelRoutes(app: FastifyInstance) {
     closesAt: brickClosedOn(config),
     closedMessage: config.closedMessage,
     state,
+    /** Une organisation qui a déjà candidaté peut revenir changer ses réponses tant que l'appel est ouvert. */
+    editable: config.allowEditAfterSubmit,
   });
 
   app.get('/api/public/forms/:token', async (req, reply) => {
@@ -388,7 +408,9 @@ export async function funnelRoutes(app: FastifyInstance) {
     if (!found) return notFound(reply, 'This form does not exist.');
     const account = await accountForToken(req.cookies[SESSION_COOKIE]);
     if (!account) throw new HttpError(401, 'Sign in to apply.');
-    if (!(found.block.config as ApplicationConfig).onePerOrganisation) return [];
+    const cfg = found.block.config as ApplicationConfig;
+    /* Une candidature qu'on peut reprendre compte aussi : on la rouvre au lieu d'en déposer une deuxième. */
+    if (!cfg.onePerOrganisation && !cfg.allowEditAfterSubmit) return [];
     const mine = await dir.orgIdsOf(account.recordId);
     return [
       ...new Set(
@@ -397,6 +419,20 @@ export async function funnelRoutes(app: FastifyInstance) {
           .map((c) => c.orgId),
       ),
     ];
+  });
+
+  /**
+   * Ce qu'une de mes organisations a envoyé à cet appel, pour le reprendre —
+   * seulement quand le programme le permet et tant que l'appel est ouvert.
+   */
+  app.get('/api/public/forms/:token/mine/:orgId', async (req, reply) => {
+    const { token, orgId } = req.params as { token: string; orgId: string };
+    const found = await repo.findPublicForm(token);
+    if (!found) return notFound(reply, 'This form does not exist.');
+    const account = await accountForToken(req.cookies[SESSION_COOKIE]);
+    if (!account) throw new HttpError(401, 'Sign in to apply.');
+    const sent = await editableCandidacy(found, account.recordId, orgId);
+    return { candidateId: sent.id, answers: sent.answers };
   });
 
   /**
@@ -480,6 +516,23 @@ export async function funnelRoutes(app: FastifyInstance) {
       if (problem) missing[`answers.${field.id}`] = CONTACT_SAYS[problem];
     }
     if (Object.keys(missing).length) throw new HttpError(422, 'Some answers are missing.', missing);
+
+    /* Reprendre ce qu'on a envoyé : les réponses remplacent les anciennes, sur
+       la même candidature — pas de deuxième dossier, pas de nouvel accusé. */
+    if (input.edit) {
+      const sent = await editableCandidacy(found, account.recordId, input.orgId);
+      await repo.updateCandidate(sent.id, { answers: input.answers });
+      await repo.claimUploads(sent.id, input.answers, account.recordId);
+      try {
+        const who = await dir.getRecord(account.recordId);
+        await writeBackToSheet(sent.orgId, config.fields, input.answers, {
+          kind: 'member', id: account.recordId, name: who?.name ?? account.email, sourceLabel: found.block.name,
+        });
+      } catch (err) {
+        req.log.error(err, 'application to sheet');
+      }
+      return { confirmation: config.confirmation, candidateId: sent.id, pending: false, updated: true };
+    }
 
     /* L'organisation nommée dans le formulaire n'est créée qu'ici, une fois
        tout le reste vérifié : une réponse manquante ne doit pas laisser une
@@ -639,9 +692,16 @@ export async function funnelRoutes(app: FastifyInstance) {
       const ownOrgs = await dir.orgIdsOf(account.recordId);
       /* Le sien parce que c'est son organisation, ou parce qu'on vient de le
          déposer et qu'il n'est encore attaché à rien. */
+      const ownCandidacy = upload.candidateId ? await repo.getCandidate(upload.candidateId) : null;
       const mine =
         Boolean(upload.orgId && ownOrgs.has(upload.orgId)) ||
-        (upload.uploadedBy === account.recordId && !upload.candidateId && !upload.orgId);
+        (upload.uploadedBy === account.recordId && !upload.candidateId && !upload.orgId) ||
+        /* Un fichier qu'on a joint à la candidature de son organisation (une
+           préparation, une réponse) : on le rouvre. */
+        Boolean(ownCandidacy && ownOrgs.has(ownCandidacy.orgId) && upload.uploadedBy === account.recordId) ||
+        /* Ce que la préparation de sa séance montre — y compris ce que
+           l'interlocuteur ou CEED y a joint : la startup relit cette version. */
+        Boolean(ownCandidacy && ownOrgs.has(ownCandidacy.orgId) && (await prepUploadsOf(ownCandidacy.id)).includes(id));
       /* Exactement ce que leur écran montre, et rien d'autre : la pièce jointe
          d'une candidature de leur liste, ou le logo affiché sur cette fiche. */
       const reviewing =
@@ -664,11 +724,16 @@ export async function funnelRoutes(app: FastifyInstance) {
          l'a écrit le rouvre. */
       /* Un fichier que l'interlocuteur a lui-même déposé : citer dans son compte
          rendu l'identifiant d'un autre fichier ne l'ouvre pas. */
+      /* Et un fichier de la préparation qu'il lit avant la séance, joint par la
+         startup : rattaché à la candidature de cette séance, pas un autre. */
       const reporting =
         !mine &&
         !reviewing &&
-        upload.uploadedBy === account.recordId &&
-        (await meetingsFor(account.recordId)).some((m) => uploadIdsIn(Object.values(m.report)).includes(id));
+        (await meetingsFor(account.recordId)).some(
+          (m) =>
+            (upload.uploadedBy === account.recordId && uploadIdsIn(Object.values(m.report)).includes(id)) ||
+            (upload.candidateId === m.candidateId && uploadIdsIn(Object.values(m.prep ?? {})).includes(id)),
+        );
       // The same answer as a missing file: whoever asked has no business
       // knowing that this one exists.
       if (!mine && !reviewing && !reporting) return notFound(reply, 'File not found.');

@@ -44,6 +44,8 @@ export interface PublicForm {
   languages: FormLang[];
   baseLang: FormLang;
   texts: Partial<Record<FormLang, Record<string, string>>>;
+  /** Une organisation qui a déjà candidaté peut revenir changer ses réponses tant que l'appel est ouvert. */
+  editable?: boolean;
 }
 
 /**

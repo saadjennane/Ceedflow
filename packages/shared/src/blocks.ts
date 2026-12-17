@@ -338,8 +338,11 @@ export function pendingConsents(fields: readonly FormField[], answers: Record<st
 export function answerText(value: unknown): string {
   if (value === true) return '✓ Accepted';
   if (value === false || value === null || value === undefined) return '';
-  if (Array.isArray(value)) return value.filter(Boolean).join(', ');
-  if (typeof value === 'object' && value && 'filename' in value) return String((value as { filename: unknown }).filename);
+  if (Array.isArray(value)) return value.map(answerText).filter(Boolean).join(', ');
+  if (typeof value === 'object') {
+    /* Un fichier se lit par son nom ; un autre objet n'a rien à montrer tel quel. */
+    return 'filename' in value ? String((value as { filename: unknown }).filename) : '';
+  }
   return String(value);
 }
 

@@ -53,6 +53,7 @@ import {
   type CalendarEvent,
   langsOf,
   type FormLang,
+  uploadIdsIn,
 } from '@ceed/shared';
 import { accessFor } from './invitations.js';
 import { isTestRecord } from './testIdentity.js';
@@ -588,6 +589,8 @@ export async function saveReport(
       where id = $1`,
     [id, kept, by.id, by.name, submit],
   );
+  /* Un fichier joint rejoint la candidature : c'est elle qui dit qui peut l'ouvrir. */
+  await repo.claimUploads(meeting.candidateId, kept, by.id);
   /* Un seul document : ce que l'interlocuteur y écrit est aussi ce que la
      startup relit. */
   if (config && sharedReport(config)) {
@@ -608,7 +611,7 @@ export async function saveReport(
 export async function savePrep(
   id: string,
   answers: Record<string, unknown>,
-  who: { side: 'startup' | 'team'; name: string; submit?: boolean },
+  who: { side: 'startup' | 'team'; name: string; submit?: boolean; byId?: string },
 ): Promise<OneToOneMeeting> {
   const meeting = await getMeeting(id);
   if (!meeting) throw new HttpError(404, 'Meeting not found.');
@@ -637,6 +640,8 @@ export async function savePrep(
       where id = $1`,
     [id, kept, who.side === 'startup' && Boolean(who.submit), who.side === 'team', who.name],
   );
+  /* Un fichier joint rejoint la candidature : c'est elle qui dit qui peut l'ouvrir. */
+  if (who.byId) await repo.claimUploads(meeting.candidateId, kept, who.byId);
   /* Envoyée par la startup, la première fois : ceux qui la reçoivent en séance le savent. */
   if (who.side === 'startup' && who.submit && !meeting.prepSubmittedAt) {
     const [center] = await centersOf('block', meeting.blockId);
@@ -652,6 +657,12 @@ export async function savePrep(
     });
   }
   return (await getMeeting(id))!;
+}
+
+/** Les fichiers cités dans les préparations d'une candidature — ce que la startup relit. */
+export async function prepUploadsOf(candidateId: string): Promise<string[]> {
+  const rows = await all<{ prep: Record<string, unknown> | null }>('select prep from one_to_one_meetings where candidate_id = $1', [candidateId]);
+  return uploadIdsIn(rows.flatMap((r) => Object.values(r.prep ?? {})));
 }
 
 /** Ce que la préparation dit déjà, pour les questions du compte rendu qui sont les siennes. */

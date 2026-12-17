@@ -50,6 +50,7 @@ describe('form languages, end to end', { skip: skipWithoutServer }, () => {
   let founder = '';
   let org = '';
   const token = `tok${mark}`;
+  let blockId = '';
 
   before(async () => {
     await migrate();
@@ -76,6 +77,7 @@ describe('form languages, end to end', { skip: skipWithoutServer }, () => {
     const detail = (await repo.getEditionDetail(program.editions[0]!.id))!;
     await all(`update editions set status = 'Live' where id = $1`, [detail.id]);
     const block = await repo.createBlock(detail.tracks[0]!.phases[0]!.id, 'application', 'Candidature');
+    blockId = block.id;
     await repo.updateBlock(block.id, {
       config: {
         publicToken: token,
@@ -124,6 +126,48 @@ describe('form languages, end to end', { skip: skipWithoutServer }, () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0]!.lang, 'ar');
     assert.equal(rows[0]!.answers.sector, 'Santé');
+  });
+
+  it('lets an organisation change what it sent only when the call allows it', async () => {
+    const refused = await app.inject({ method: 'GET', url: `/api/public/forms/${token}/mine/${org}`, headers: { cookie: founderCookie } });
+    assert.equal(refused.statusCode, 403, refused.body);
+    const notAllowed = await app.inject({
+      method: 'POST',
+      url: `/api/public/forms/${token}`,
+      headers: { cookie: founderCookie },
+      payload: { orgId: org, edit: true, answers: { sector: 'Agriculture' } },
+    });
+    assert.equal(notAllowed.statusCode, 403, notAllowed.body);
+
+    const block = (await repo.getBlock(blockId))!;
+    await repo.updateBlock(blockId, { config: { ...(block.config as object), allowEditAfterSubmit: true } });
+    const form = (await app.inject({ method: 'GET', url: `/api/public/forms/${token}` })).json() as { editable: boolean };
+    assert.equal(form.editable, true);
+    const applied = (await app.inject({ method: 'GET', url: `/api/public/forms/${token}/applied`, headers: { cookie: founderCookie } })).json() as string[];
+    assert.deepEqual(applied, [org], 'the organisation shows as already applied, to be reopened');
+
+    const mine = await app.inject({ method: 'GET', url: `/api/public/forms/${token}/mine/${org}`, headers: { cookie: founderCookie } });
+    assert.equal(mine.statusCode, 200, mine.body);
+    assert.equal((mine.json() as { answers: Record<string, unknown> }).answers.sector, 'Santé');
+
+    const missing = await app.inject({
+      method: 'POST',
+      url: `/api/public/forms/${token}`,
+      headers: { cookie: founderCookie },
+      payload: { orgId: org, edit: true, answers: {} },
+    });
+    assert.equal(missing.statusCode, 422, 'a change is checked like a first sending');
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/public/forms/${token}`,
+      headers: { cookie: founderCookie },
+      payload: { orgId: org, edit: true, answers: { sector: 'Agriculture' } },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    const rows = await all<{ answers: Record<string, unknown> }>('select answers from candidates where person_id = $1', [founder]);
+    assert.equal(rows.length, 1, 'the same application, not a second one');
+    assert.equal(rows[0]!.answers.sector, 'Agriculture');
   });
 
   it('translates a form’s texts for the team', async () => {

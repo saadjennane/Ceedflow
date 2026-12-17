@@ -1090,14 +1090,14 @@ function FormDrawer({
           <div className="field">
             <label>Questions</label>
             <div className="help">
-              One line per question: drag it to change the order, rename it, choose its kind, whether it is asked and whether it is required. An empty
+              One line per question: drag it to change the order, rename it, choose its answer type, whether it is asked and whether it is required. An empty
               label keeps the default one, in the language of whoever fills it in.
             </div>
             <table className="data xp-core">
               <thead>
                 <tr>
                   <th>Question</th>
-                  <th>Kind</th>
+                  <th>Answer type</th>
                   <th>Asked</th>
                   <th>Required</th>
                   <th />
@@ -1208,7 +1208,7 @@ function FormDrawer({
             extraLabels={{
               title: 'Title',
               intro: 'Introduction',
-              thanks: 'After sending',
+              thanks: 'Message after submitting',
               ...Object.fromEntries(EXPERT_CORE_KEYS.map((k) => [`core:${k}`, 'Question'])),
               ...Object.fromEntries(skills.map((x) => [`skill:${x.id}`, 'Area of expertise'])),
             }}
@@ -1216,7 +1216,7 @@ function FormDrawer({
 
           <h3 className="section-title" style={{ marginBottom: -6 }}>Messages</h3>
           <TextArea
-            label="After sending"
+            label="Message after submitting"
             help="What the expert reads on screen once the form is sent."
             value={form.thanks}
             onChange={(v) => setForm({ ...form, thanks: v })}

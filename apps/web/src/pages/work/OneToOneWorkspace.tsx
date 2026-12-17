@@ -29,6 +29,7 @@ import {
   reportForm,
   sharedReport,
   formProgress,
+  pendingConsents,
 } from '@ceed/shared';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, api } from '../../lib/api';
@@ -1657,7 +1658,8 @@ function MeetingDrawer({
         <div className="row" style={{ gap: 6 }}>
           <div className="spacer" />
           <button className="btn" disabled={busy} onClick={() => report(false)}>Save draft</button>
-          <button className="btn primary" disabled={busy} onClick={() => report(true)}>
+          {pendingConsents(pages.flatMap((p) => p.fields), answers).length > 0 && <span className="hint">Tick the required boxes to send.</span>}
+          <button className="btn primary" disabled={busy || pendingConsents(pages.flatMap((p) => p.fields), answers).length > 0} onClick={() => report(true)}>
             {meeting.reportSubmittedAt ? 'Update the report' : 'Send the report'}
           </button>
         </div>

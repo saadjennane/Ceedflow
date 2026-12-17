@@ -350,7 +350,7 @@ export function OneToOneSetup({
       patch({
         report: {
           ...config.report,
-          fields: [...missing.map((f) => ({ ...f, page: config.report.pages[0]?.id ?? '' })), ...config.report.fields],
+          fields: [...missing.map((f) => ({ ...f, pageId: config.report.pages[0]?.id ?? '' })), ...config.report.fields],
         },
       });
     return (

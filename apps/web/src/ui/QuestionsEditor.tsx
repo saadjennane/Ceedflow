@@ -81,7 +81,7 @@ export function QuestionsEditor({
       label: '',
       help: '',
       required: false,
-      options: type === 'select' || type === 'multiselect' ? ['First option'] : [],
+      options: type === 'select' || type === 'multiselect' ? ['Choice 1'] : [],
       showInTable: false,
       pageId,
     };
@@ -325,7 +325,7 @@ export function QuestionsEditor({
                         placeholder="What problem are you solving?"
                       />
                       <TextField
-                        label="Helper text"
+                        label="Help text"
                         value={field.help}
                         onChange={(v) => setField(field.id, { help: v })}
                         hint="optional"
@@ -350,7 +350,7 @@ export function QuestionsEditor({
                       )}
                       {(field.type === 'select' || field.type === 'multiselect') && !field.fromProfile && (
                         <TagField
-                          label="Options"
+                          label="Choices"
                           values={field.options}
                           onChange={(v) => setField(field.id, { options: v })}
                           placeholder="Add an option"

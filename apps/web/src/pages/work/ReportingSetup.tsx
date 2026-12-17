@@ -136,6 +136,8 @@ export function ReportingSetup({
               Every edition of {edition.program.name} is measured on these — that is what lets cohorts be compared.
             </p>
             <QuestionsEditor
+              /* Des indicateurs, sur une seule page : pas de choix de mise en page qui ne ferait rien. */
+              layoutChoice={false}
               value={{ layout: 'single', pages: [], fields: programFields }}
               onChange={(partial) => {
                 if (!partial.fields) return;
@@ -150,6 +152,8 @@ export function ReportingSetup({
           <section className="stack" style={{ gap: 6 }}>
             <h3 className="section-title" style={{ margin: 0 }}>This edition only</h3>
             <QuestionsEditor
+              /* Des indicateurs, sur une seule page : pas de choix de mise en page qui ne ferait rien. */
+              layoutChoice={false}
               value={{ layout: 'single', pages: [], fields: editionFields }}
               onChange={(partial) => {
                 if (!partial.fields) return;
@@ -169,6 +173,8 @@ export function ReportingSetup({
               Programme, at each moment; shared by every edition of {edition.program.name}.
             </p>
             <QuestionsEditor
+              /* Des indicateurs, sur une seule page : pas de choix de mise en page qui ne ferait rien. */
+              layoutChoice={false}
               value={{ layout: 'single', pages: [], fields: teamFields }}
               onChange={(partial) => {
                 if (!partial.fields) return;

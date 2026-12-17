@@ -15,7 +15,7 @@ import { useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
 import { useAsync } from '../../../lib/useAsync';
 import { Icon } from '../../../ui/Icon';
-import { DateField, TextField } from '../../../ui/Field';
+import { DateField, TagField, TextField } from '../../../ui/Field';
 import { Modal } from '../../../ui/Overlays';
 import { DropRow, Grip, moved, nudged, useDragging, type Dragging } from '../../../ui/Reorderable';
 import { AccessTemplate, Template } from './Template';
@@ -171,10 +171,10 @@ export function DeliverableSetup({
             makes a list of a dozen tedious to build. */}
         <div className="row wrap" style={{ marginTop: 8, gap: 7 }}>
           <button className="btn sm" onClick={() => add('field')}>
-            <Icon name="plus" size={13} /> Add a field
+            <Icon name="plus" size={13} /> Add question
           </button>
           <button className="btn sm" onClick={() => add('group')} title="Several fields that count as one thing">
-            <Icon name="plus" size={13} /> Add a group
+            <Icon name="plus" size={13} /> Add group
           </button>
           {/* Une pièce reprise de la fiche : préremplie, et la fiche mise à jour à l'envoi. */}
           <SheetSourceMenu
@@ -226,7 +226,7 @@ function FieldRow({
           className="status-select"
           value={field.type}
           disabled={Boolean(field.fromProfile)}
-          aria-label="Kind of answer"
+          aria-label="Answer type"
           onChange={(e) => onChange({ type: e.target.value as FormField['type'] })}
         >
           {FIELD_TYPES.filter((t) => !NOT_IN_DELIVERABLES.includes(t)).map((type) => (
@@ -242,19 +242,14 @@ function FieldRow({
           </label>
         )}
         {onRemove && (
-          <button className="btn ghost icon sm" aria-label="Remove" onClick={onRemove}>
+          <button className="btn ghost icon sm" aria-label="Remove question" onClick={onRemove}>
             <Icon name="trash" size={13} />
           </button>
         )}
       </div>
 
       {(field.type === 'select' || field.type === 'multiselect') && !field.fromProfile && (
-        <TextField
-          label="Choices"
-          value={field.options.join(', ')}
-          onChange={(v) => onChange({ options: v.split(',').map((x) => x.trim()).filter(Boolean) })}
-          placeholder="Oui, Non, En cours"
-        />
+        <TagField label="Choices" values={field.options} onChange={(options) => onChange({ options })} placeholder="Type a choice and press Enter" />
       )}
       {field.type === 'file' && <TemplateSetting field={field} onChange={onChange} />}
     </div>
@@ -328,7 +323,7 @@ function ItemEditor({
       <div className="rowcard-head">
         <Grip id={item.id} drag={drag} onUp={onUp} onDown={onDown} label={item.label || 'this item'} />
         <button className="rowcard-title" onClick={onOpen}>
-          {item.label || <span className="faint">Untitled</span>}
+          {item.label || <span className="faint">Untitled question</span>}
         </button>
         <span className="mini">{summaryOf(item)}</span>
         {item.required && <span className="badge stop">Required</span>}
@@ -336,7 +331,7 @@ function ItemEditor({
         <button className="btn ghost icon sm" onClick={onOpen} aria-label={open ? 'Close' : 'Edit'}>
           <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
         </button>
-        <button className="btn ghost icon sm" aria-label="Remove" onClick={onRemove}>
+        <button className="btn ghost icon sm" aria-label="Remove question" onClick={onRemove}>
           <Icon name="trash" size={13} />
         </button>
       </div>
@@ -363,7 +358,7 @@ function ItemEditor({
               style={{ flex: 1 }}
               value={item.help}
               placeholder="A note for whoever has to find it"
-              aria-label="Note"
+              aria-label="Help text"
               onChange={(e) => onChange({ help: e.target.value })}
             />
             {group && (
@@ -448,7 +443,7 @@ function ItemEditor({
                 onClick={() => onChange({ fields: [...item.fields, blank()] })}
               >
                 <Icon name="plus" size={13} />{' '}
-                {item.repeatable && item.each ? `Add a field to each ${item.each.toLowerCase()}` : 'Add a field to it'}
+                {item.repeatable && item.each ? `Add question to each ${item.each.toLowerCase()}` : 'Add question to it'}
               </button>
             </div>
           )}

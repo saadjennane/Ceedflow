@@ -131,7 +131,8 @@ function Join() {
   };
 
   /* Les acceptations obligatoires : tant qu'une n'est pas cochée, le bouton attend. */
-  const waiting = pendingConsents(form.fields, answers);
+  /* La case de base « partager mes coordonnées », quand elle est obligatoire, attend comme les autres. */
+  const waiting = [...pendingConsents(form.fields, answers), ...(on('consent') && form.core.consent.required && !share ? ['consent'] : [])];
 
   const send = async () => {
     const problems: Record<string, string> = {};

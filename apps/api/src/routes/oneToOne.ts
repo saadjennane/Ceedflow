@@ -188,7 +188,8 @@ export async function oneToOneRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     if (!(await getMeeting(id))) return notFound(reply, 'Meeting not found.');
     const { answers } = parse(reportInput, req.body);
-    return savePrep(id, answers, { side: 'team', name: (await actor(req)).name });
+    const by = await actor(req);
+    return savePrep(id, answers, { side: 'team', name: by.name, byId: by.id });
   });
 }
 

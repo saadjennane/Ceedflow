@@ -44,6 +44,10 @@ export function ApplyPage() {
      demande pour la rejoindre attend la réponse de son équipe ou de CEED. */
   const [pending, setPending] = useState(false);
   const [heardFrom, setHeardFrom] = useState('');
+  /* L'organisation dont on reprend la candidature déjà envoyée, quand l'appel le permet. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const [updated, setUpdated] = useState(false);
+  const [reopening, setReopening] = useState(false);
   /* La langue où on le lit : il en offre une ou plusieurs. */
   const [lang, setLang] = useFormLang(form.data ?? null);
   const say = say3(lang);
@@ -135,9 +139,9 @@ export function ApplyPage() {
           <Icon name="alert" size={15} />
           <div>
             {say(
-              'On candidate avec un compte : il permet de reprendre un formulaire commencé, de suivre où en est sa candidature, et de candidater l’an prochain sans tout retaper.',
-              'You apply with an account. It is what lets you pick up an unfinished form, see where your application stands, and apply again next year without retyping anything.',
-              'يتم التقديم بحساب: يتيح لك استكمال نموذج بدأته، ومتابعة حالة طلبك، والتقديم في العام المقبل دون إعادة كتابة كل شيء.',
+              'On candidate avec un compte : il permet de suivre où en est sa candidature, et de candidater l’an prochain sans tout retaper.',
+              'You apply with an account. It is what lets you see where your application stands, and apply again next year without retyping anything.',
+              'يتم التقديم بحساب: يتيح لك متابعة حالة طلبك، والتقديم في العام المقبل دون إعادة كتابة كل شيء.',
             )}
           </div>
         </div>
@@ -157,7 +161,7 @@ export function ApplyPage() {
     return (
       <Shell colour={data.colour} lang={lang}>
         <span className="badge ok">
-          <Icon name="check" size={13} /> {say('Candidature reçue', 'Application received', 'تم استلام الطلب')}
+          <Icon name="check" size={13} /> {updated ? say('Modifications enregistrées', 'Changes saved', 'تم حفظ التعديلات') : say('Candidature reçue', 'Application received', 'تم استلام الطلب')}
         </span>
         <h1>{data.programName}</h1>
         <p className="public-intro">{localText({ baseLang: raw.baseLang ?? 'fr', texts: raw.texts ?? {} }, 'confirmation', done, lang)}</p>
@@ -206,8 +210,37 @@ export function ApplyPage() {
   const already = new Set(applied.data ?? []);
   const open = me.organisations.filter((o) => !already.has(o.record.id));
   const notHere = me.organisations.filter((o) => already.has(o.record.id));
-  const applyingAs = orgId === NEW ? NEW : open.some((o) => o.record.id === orgId) ? orgId : (open[0]?.record.id ?? NEW);
+  const editingOrg = editing ? notHere.find((o) => o.record.id === editing) ?? null : null;
+  const applyingAs = editingOrg
+    ? editingOrg.record.id
+    : orgId === NEW
+      ? NEW
+      : open.some((o) => o.record.id === orgId)
+        ? orgId
+        : (open[0]?.record.id ?? NEW);
   const naming = applyingAs === NEW;
+
+  /* Rouvrir ce qu'une organisation a envoyé : ses réponses reviennent dans le formulaire. */
+  const reopen = async (id: string) => {
+    setReopening(true);
+    try {
+      const sent = await api.get<{ answers: Record<string, unknown> }>(`/api/public/forms/${token}/mine/${id}`);
+      setValues(sent.answers ?? {});
+      setErrors({});
+      setStep(0);
+      setEditing(id);
+    } catch (err) {
+      setErrors({ _: (err as Error).message });
+    } finally {
+      setReopening(false);
+    }
+  };
+  const stopEditing = () => {
+    setEditing(null);
+    setValues({});
+    setErrors({});
+    setStep(0);
+  };
 
   /* Ce que la fiche de l'organisation choisie dit déjà, pour les questions que
      le builder a reliées. Affiché tant que la personne n'y a pas touché : dès
@@ -267,12 +300,14 @@ export function ApplyPage() {
       const result = await api.post<{ confirmation: string; pending?: boolean }>(`/api/public/forms/${token}`, {
         orgId: naming ? '' : applyingAs,
         newOrg: naming ? newOrg : null,
+        edit: Boolean(editingOrg),
         source: via || heardFrom,
         acknowledged: ticked,
         answers,
         lang,
       });
       setPending(Boolean(result.pending));
+      setUpdated(Boolean(editingOrg));
       setDone(result.confirmation);
       window.scrollTo({ top: 0 });
     } catch (err) {
@@ -297,7 +332,18 @@ export function ApplyPage() {
 
   const applicantCard = (
     <div className="stack" style={{ gap: 8 }}>
-      {open.length > 0 && (
+      {editingOrg && (
+        <div className="callout">
+          <Icon name="edit" size={15} />
+          <div className="grow">
+            {say(`Vous modifiez la candidature déjà envoyée par ${editingOrg.record.name}. Vos changements remplacent les réponses précédentes.`, `You are changing the application ${editingOrg.record.name} already sent. Your changes replace the previous answers.`, `أنت تعدّل الطلب الذي أرسلته ${editingOrg.record.name}. تحلّ تعديلاتك محلّ الإجابات السابقة.`)}{' '}
+            <button className="btn sm ghost" onClick={stopEditing}>
+              {say('Annuler', 'Cancel', 'إلغاء')}
+            </button>
+          </div>
+        </div>
+      )}
+      {!editingOrg && open.length > 0 && (
         <div className="field">
           <label htmlFor="apply-org">{say('Organisation', 'Organisation', 'المؤسسة')}</label>
           <select id="apply-org" className="input" value={applyingAs} onChange={(e) => setOrgId(e.target.value)}>
@@ -310,7 +356,7 @@ export function ApplyPage() {
           </select>
         </div>
       )}
-      {naming && (
+      {!editingOrg && naming && (
         <>
           <div className="field">
             <label htmlFor="apply-org-name">
@@ -350,10 +396,19 @@ export function ApplyPage() {
       </p>
       {/* Nommées, pas cachées : une organisation absente de la liste sans
           explication passe pour un bug. */}
-      {notHere.length > 0 && (
+      {!editingOrg && notHere.length > 0 && (
         <div className="hint">
           {notHere.map((o) => o.record.name).join(', ')}{' '}
           {say('a déjà candidaté à cet appel.', notHere.length === 1 ? 'has already applied to this call.' : 'have already applied to this call.', 'سبق أن تقدّمت إلى هذه الدعوة.')}
+          {data.editable && (
+            <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
+              {notHere.map((o) => (
+                <button key={o.record.id} className="btn sm" disabled={reopening} onClick={() => void reopen(o.record.id)}>
+                  <Icon name="edit" size={13} /> {say(`Modifier la candidature de ${o.record.name}`, `Change ${o.record.name}’s application`, `تعديل طلب ${o.record.name}`)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -386,7 +441,11 @@ export function ApplyPage() {
           {last && waiting.length > 0 && <span className="hint">{say('Cochez les cases obligatoires pour envoyer.', 'Tick the required boxes to send.', 'ضع علامة على الخانات المطلوبة للإرسال.')}</span>}
           {last ? (
             <button className="btn primary" disabled={sending || blockedByGate || waiting.length > 0} title={waiting.length ? say('Cochez les cases obligatoires pour envoyer.', 'Tick the required boxes to send.', 'ضع علامة على الخانات المطلوبة للإرسال.') : undefined} onClick={submit}>
-              {sending ? say('Envoi…', 'Sending…', 'جارٍ الإرسال…') : say('Envoyer ma candidature', 'Send my application', 'إرسال طلبي')}
+              {sending
+                ? say('Envoi…', 'Sending…', 'جارٍ الإرسال…')
+                : editingOrg
+                  ? say('Enregistrer mes modifications', 'Save my changes', 'حفظ تعديلاتي')
+                  : say('Envoyer ma candidature', 'Send my application', 'إرسال طلبي')}
             </button>
           ) : (
             /* A gate holds the form shut: there is no way past this step. */

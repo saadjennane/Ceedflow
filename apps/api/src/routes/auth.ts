@@ -5,7 +5,8 @@ import {
   canManageTeam,
   changePasswordInput,
   contactProblemsIn,
-  itemGiven,
+  itemComplete,
+  requiredShown,
   CONTACT_SAYS,
   fullName,
   orderedBlocks,
@@ -692,7 +693,7 @@ export async function authRoutes(app: FastifyInstance) {
     }
     const { answers } = parse(reportInput, req.body);
     const who = await dir.getRecord(account.recordId);
-    return savePrep(id, answers, { side: 'team', name: who?.name ?? '' });
+    return savePrep(id, answers, { side: 'team', name: who?.name ?? '', byId: account.recordId });
   });
 
   /* ---- La préparation, du côté de la startup ---- */
@@ -727,16 +728,16 @@ export async function authRoutes(app: FastifyInstance) {
     const page = await prepFor(account.recordId, id);
     if (!page) return notFound(reply, 'Meeting not found.');
     const { answers, submit } = parse(reportInput, req.body);
-    await savePrep(id, answers, { side: 'startup', name: page.orgName, submit });
+    /* Ce qui est gardé : sans les réponses que leur règle cache. */
+    const meeting = await savePrep(id, answers, { side: 'startup', name: page.orgName, submit, byId: account.recordId });
     /* Envoyée, la préparation recopie sur la fiche ses réponses reliées. */
     if (submit) {
       try {
-        const meeting = await getMeeting(id);
         const candidate = meeting ? await repo.getCandidate(meeting.candidateId) : null;
         const fields = page.prep?.pages.flatMap((p) => p.fields) ?? [];
         const who = await dir.getRecord(account.recordId);
         if (candidate) {
-          await writeBackToSheet(candidate.orgId, fields, answers, {
+          await writeBackToSheet(candidate.orgId, fields, meeting.prep ?? {}, {
             kind: 'member', id: account.recordId, name: who?.name ?? account.email, sourceLabel: page.blockName,
           });
         }
@@ -839,8 +840,10 @@ export async function authRoutes(app: FastifyInstance) {
     /* Tout ce qui était obligatoire est là : l'équipe du centre le sait, une fois. */
     const after = (await deliverablesFor(candidate.editionId, candidate)).find((o) => o.block.id === input.blockId);
     if (after) {
-      const required = after.config.items.filter((i) => i.required);
-      const done = required.length > 0 && required.every((i) => itemGiven(i, after.returns.find((r) => r.itemId === i.id)?.value));
+      /* Ce qui lui est demandé à elle : un élément que sa règle cache ne compte pas — sinon la nouvelle ne part jamais. */
+      const valueOf = (id: string) => after.returns.find((r) => r.itemId === id)?.value;
+      const required = requiredShown(after.config.items, valueOf);
+      const done = required.length > 0 && required.every((i) => itemComplete(i, valueOf(i.id)));
       if (done) {
         const [center] = await centersOf('block', input.blockId);
         if (center) {
