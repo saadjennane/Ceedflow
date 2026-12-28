@@ -223,6 +223,12 @@ const baseFieldSchema = z.object({
   showIf: showIfSchema.optional(),
   /** Ses traductions, langue par langue. Les réponses, elles, restent dans la langue principale. */
   i18n: fieldI18nMapSchema,
+  /**
+   * Quand la question est entrée dans le formulaire — posé par le serveur à
+   * l'enregistrement, jamais par la page. Absent : une question d'avant ce
+   * réglage, tenue pour ancienne. Sert à la relance (voir `followUpFieldIds`).
+   */
+  addedAt: z.string().optional(),
 });
 
 export const formFieldSchema = baseFieldSchema.extend({
@@ -448,6 +454,48 @@ export function acceptedExtensions(field: Pick<FormField, 'template' | 'template
 }
 
 export type FormField = z.infer<typeof formFieldSchema>;
+
+/**
+ * La date d'ajout de chaque question, posée par le serveur : une question
+ * déjà là garde la sienne (ou n'en a pas, si elle date d'avant), une question
+ * nouvelle prend `now`. Ce que la page envoie pour `addedAt` est ignoré.
+ */
+export function stampAddedAt<F extends { id: string; addedAt?: string }>(before: readonly F[] | undefined, after: readonly F[], now = new Date().toISOString()): F[] {
+  const known = new Map((before ?? []).map((f) => [f.id, f]));
+  return after.map((f) => {
+    const prev = known.get(f.id);
+    const { addedAt: _ignored, ...rest } = f;
+    const addedAt = prev ? prev.addedAt : now;
+    return (addedAt ? { ...rest, addedAt } : rest) as F;
+  });
+}
+
+/**
+ * Les questions qu'une réponse envoyée n'a pas pu voir : ajoutées après son
+ * envoi, et restées sans réponse. Toutes, qu'on les voie ou non aujourd'hui —
+ * une nouvelle question peut dépendre d'une autre nouvelle question.
+ */
+export function newFieldIdsSince(fields: readonly FormField[], answers: Record<string, unknown>, submittedAt: string | null | undefined): string[] {
+  if (!submittedAt) return [];
+  const sent = Date.parse(submittedAt);
+  if (Number.isNaN(sent)) return [];
+  return fields.filter((f) => f.addedAt && Date.parse(f.addedAt) > sent && blankAnswer(answers[f.id])).map((f) => f.id);
+}
+
+/**
+ * Ce qu'il reste à compléter, pour une réponse : les nouvelles questions
+ * (`newFieldIdsSince`) que cette personne voit, avec ses réponses.
+ * Une case d'acceptation non obligatoire ne compte pas — rien n'y manque.
+ */
+export function followUpFieldIds(fields: readonly FormField[], answers: Record<string, unknown>, submittedAt: string | null | undefined): string[] {
+  const fresh = new Set(newFieldIdsSince(fields, answers, submittedAt));
+  if (!fresh.size) return [];
+  const shown = shownFieldIds(fields, answers);
+  return fields.filter((f) => fresh.has(f.id) && shown.has(f.id) && !(f.type === 'consent' && !f.required)).map((f) => f.id);
+}
+
+/** Une réponse vide, au sens des formulaires (une case non cochée, un groupe sans rien). */
+export const isBlankAnswer = (value: unknown): boolean => blankAnswer(value);
 
 /** A step of a multi-page form. */
 export const formPageSchema = z.object({

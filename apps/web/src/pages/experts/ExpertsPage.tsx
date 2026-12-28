@@ -16,14 +16,16 @@ import {
   type ExpertForm,
   type ExpertRow,
   type ExpertSkill,
+  type FollowUpMark,
 } from '@ceed/shared';
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from '../../lib/account';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useAsync } from '../../lib/useAsync';
 import { TextArea, TextField } from '../../ui/Field';
+import { FollowUpButton, FollowUpTag, useFollowUps } from '../../ui/FollowUp';
 import { Icon } from '../../ui/Icon';
 import { AddedFieldRows, useQuestionRows } from '../../ui/QuestionRows';
 import { ConfirmDialog, Drawer, Modal, useToast } from '../../ui/Overlays';
@@ -37,6 +39,9 @@ import '../../ui/builder.css';
 import '../../ui/experts.css';
 
 type Tab = 'directory' | 'review' | 'declined' | 'contacts';
+
+/** L'état de relance de chaque inscription, lu par les cartes. */
+const Marks = createContext<Record<string, FollowUpMark>>({});
 
 export const joinUrl = (token: string) => `${window.location.origin}/experts/join/${token}`;
 
@@ -61,9 +66,12 @@ export function ExpertsPage() {
   const [langFilter, setLangFilter] = useState('');
   const all = (experts.data ?? []).filter((x) => !langFilter || langOf(x) === langFilter);
   const pending = all.filter((x) => x.status === 'pending');
+  /* Les questions ajoutées au formulaire après coup : qui a quelque chose à compléter. */
+  const followUps = useFollowUps(canWrite ? '/api/experts-follow-ups' : null);
   const reload = () => {
     experts.reload();
     skills.reload();
+    followUps.reload();
   };
 
   const copyLink = async () => {
@@ -92,6 +100,7 @@ export function ExpertsPage() {
                 <Icon name="star" size={13} /> Skills
                 {(skills.data ?? []).some((s) => !s.official) && <span className="badge warn">{(skills.data ?? []).filter((s) => !s.official).length}</span>}
               </button>
+              <FollowUpButton followUps={followUps} what="experts" />
               <button className="btn sm primary" onClick={() => setAdding(true)}>
                 <Icon name="plus" size={13} /> Add expert
               </button>
@@ -114,6 +123,7 @@ export function ExpertsPage() {
           </button>
         ))}
       </nav>
+      <Marks.Provider value={followUps.summary?.marks ?? {}}>
       <div className="page stack" style={{ gap: 14, maxWidth: 1100 }}>
         {multilingual && tab !== 'contacts' && (
           <div className="row" style={{ gap: 8 }}>
@@ -144,6 +154,7 @@ export function ExpertsPage() {
           <ContactsReport />
         )}
       </div>
+      </Marks.Provider>
 
       {open && <ExpertDrawer id={open} skills={skills.data ?? []} canWrite={canWrite} onClose={() => setOpen(null)} onChanged={reload} />}
       {adding && (
@@ -163,7 +174,10 @@ export function ExpertsPage() {
           settings={settings.data}
           skills={skills.data ?? []}
           onClose={() => setEditingForm(false)}
-          onSaved={() => settings.reload()}
+          onSaved={() => {
+            settings.reload();
+            followUps.reload();
+          }}
         />
       )}
     </>
@@ -222,6 +236,7 @@ function Directory({ experts, skills, onOpen }: { experts: ExpertRow[]; skills: 
 }
 
 function ExpertCard({ expert: x, onOpen, children }: { expert: ExpertRow; onOpen: () => void; children?: React.ReactNode }) {
+  const mark = useContext(Marks)[x.id];
   return (
     <div className="xp-card card">
       <button className="xp-card-main" onClick={onOpen}>
@@ -229,6 +244,11 @@ function ExpertCard({ expert: x, onOpen, children }: { expert: ExpertRow; onOpen
         <div style={{ minWidth: 0, flex: 1 }}>
           <b>{x.name}</b>
           <span className="muted">{[x.jobTitle, x.company].filter(Boolean).join(' · ') || '—'}</span>
+          {mark && (
+            <span style={{ display: 'block', marginTop: 4 }}>
+              <FollowUpTag mark={mark} />
+            </span>
+          )}
         </div>
         {x.contacts > 0 && (
           <span className="badge info" title="Startups that contacted this expert">

@@ -35,6 +35,7 @@ import { TaskModal } from '../../ui/TaskModal';
 import { MeetingHistory } from '../../ui/MeetingHistory';
 import { ConfirmDialog, Drawer, Modal, useToast } from '../../ui/Overlays';
 import { CohortTable } from './CohortTable';
+import { FollowUpButton, FollowUpTag, useFollowUps } from '../../ui/FollowUp';
 
 interface FunnelStep {
   blockId: string;
@@ -105,6 +106,10 @@ export function CandidatesTab({
     const blocks = orderedBlocks(track).filter((b) => b.type === 'application');
     return blocks.flatMap((b) => (b.config as ApplicationConfig).fields);
   }, [track]);
+  /* Les questions ajoutées à un appel après coup : qui a quelque chose à compléter. */
+  const followUps = useFollowUps(
+    useMemo(() => orderedBlocks(track).filter((b) => b.type === 'application').map((b) => `/api/blocks/${b.id}/follow-ups/application`), [track]),
+  );
   /* La langue de chaque candidature : celle où le formulaire a été rempli, sinon sa langue principale. */
   const appForm = orderedBlocks(track).find((b) => b.type === 'application')?.config as ApplicationConfig | undefined;
   const baseLang = appForm?.baseLang ?? 'fr';
@@ -210,6 +215,7 @@ export function CandidatesTab({
           </button>
         </div>
         <div className="spacer" />
+        {segment === 'all' && <FollowUpButton followUps={followUps} />}
         {segment === 'all' && (
           <button className="btn primary sm" onClick={() => setAdding(true)}>
             <Icon name="plus" size={13} /> Add candidate
@@ -364,6 +370,11 @@ export function CandidatesTab({
                       )}
                       <span>{candidate.orgName}</span>
                     </span>
+                    {followUps.summary?.marks[candidate.id] && (
+                      <div style={{ marginTop: 4, fontWeight: 400 }}>
+                        <FollowUpTag mark={followUps.summary.marks[candidate.id]} />
+                      </div>
+                    )}
                   </td>
                   <td className="muted">{candidate.contactName || '—'}</td>
                   <td>

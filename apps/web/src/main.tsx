@@ -38,6 +38,7 @@ const ExpertsPage = lazy(() => import('./pages/experts/ExpertsPage').then((m) =>
 const ExpertJoinPage = lazy(() => import('./pages/ExpertJoinPage').then((m) => ({ default: m.ExpertJoinPage })));
 const RecruitmentPage = lazy(() => import('./pages/recruitment/RecruitmentPage').then((m) => ({ default: m.RecruitmentPage })));
 const JobApplyPage = lazy(() => import('./pages/JobApplyPage').then((m) => ({ default: m.JobApplyPage })));
+const FollowUpPage = lazy(() => import('./pages/FollowUpPage').then((m) => ({ default: m.FollowUpPage })));
 const TasksPage = lazy(() => import('./pages/TasksPage').then((m) => ({ default: m.TasksPage })));
 
 
@@ -46,6 +47,7 @@ const router = createBrowserRouter([
   { path: '/book/:token', element: <BookingPage /> },
   { path: '/experts/join/:token', element: <ExpertJoinPage /> },
   { path: '/jobs/:token', element: <JobApplyPage /> },
+  { path: '/follow-up/:token', element: <FollowUpPage /> },
   { path: '/meet/:token', element: <MeetPage /> },
   /* Ce qu'une startup verra sur ses liens, pour CEED — avant même qu'elle soit invitée. */
   { path: '/preview/meet/:blockId/:candidateId', element: <MeetPage /> },

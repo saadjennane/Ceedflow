@@ -21,3 +21,4 @@ export * from './funding.js';
 export * from './calendar.js';
 export * from './experts.js';
 export * from './recruitment.js';
+export * from './followUp.js';

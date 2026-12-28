@@ -24,6 +24,7 @@ import {
   type ReportingView,
   missingRequired,
   shownAnswers,
+  stampAddedAt,
 } from '@ceed/shared';
 import { all, one } from '../db/client.js';
 import * as dir from '../db/directory.js';
@@ -65,7 +66,9 @@ export async function editionSetup(editionId: string): Promise<EditionReporting>
 }
 
 export async function saveProgramSetup(programId: string, patch: unknown): Promise<ProgramReporting> {
-  const next = programReportingSchema.parse({ ...(await programSetup(programId)), ...(patch as object) });
+  const current = await programSetup(programId);
+  const next = programReportingSchema.parse({ ...current, ...(patch as object) });
+  next.indicators = stampAddedAt(current.indicators, next.indicators);
   await writeSetup(programId, next);
   return next;
 }
@@ -73,6 +76,7 @@ export async function saveProgramSetup(programId: string, patch: unknown): Promi
 export async function saveEditionSetup(editionId: string, patch: unknown): Promise<EditionReporting> {
   const current = await editionSetup(editionId);
   const next = editionReportingSchema.parse({ ...current, ...(patch as object) });
+  next.indicators = stampAddedAt(current.indicators, next.indicators);
   /* Un moment déjà envoyé garde sa date d'envoi : le réglage ne la réécrit pas. */
   next.moments = next.moments.map((m) => ({ ...m, launchedAt: current.moments.find((c) => c.id === m.id)?.launchedAt ?? null }));
   await writeSetup(editionId, next);
@@ -86,7 +90,7 @@ async function context(editionId: string) {
 }
 
 /** La cohorte : les startups retenues de l'édition. */
-async function cohortOf(editionId: string) {
+export async function cohortOf(editionId: string) {
   return (await repo.listCandidates(editionId)).filter((c) => c.status === 'Selected');
 }
 
@@ -122,7 +126,7 @@ export async function reportingView(editionId: string): Promise<ReportingView> {
 }
 
 /** La période d'un KPI relié, au jour du moment : c'est là que la valeur s'écrit. */
-async function fieldsAt(editionId: string, programId: string, moment: KpiMoment): Promise<FormField[]> {
+export async function fieldsAt(editionId: string, programId: string, moment: KpiMoment): Promise<FormField[]> {
   const day = moment.opensOn ?? new Date().toISOString().slice(0, 10);
   const kpis = await kpiPeriodsByKey();
   return (await indicatorsOf(editionId, programId)).map((f) => {

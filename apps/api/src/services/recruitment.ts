@@ -14,6 +14,7 @@ import {
   langsOf,
   missingRequired,
   newId,
+  stampAddedAt,
   parseHrForm,
   pickLang,
   shownAnswers,
@@ -150,8 +151,9 @@ export async function updateJob(centerId: string, id: string, patch: Partial<HrJ
 }
 
 export async function saveJobForm(centerId: string, id: string, raw: unknown): Promise<HrJob> {
-  await getJob(centerId, id);
+  const before = await getJob(centerId, id);
   const form = parseHrForm(raw);
+  form.fields = stampAddedAt(before.form.fields, form.fields);
   await all('update hr_jobs set form = $2::jsonb, updated_at = now() where id = $1', [id, form]);
   return getJob(centerId, id);
 }

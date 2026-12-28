@@ -1,0 +1,533 @@
+/**
+ * Les relances : une question ajoutée à un formulaire après qu'on y a répondu.
+ *
+ * Chaque question porte sa date d'ajout (`addedAt`, posée par le serveur). Une
+ * réponse envoyée avant n'a pas pu la voir : si la question est affichée pour
+ * cette personne et restée vide, il y a quelque chose à compléter. L'équipe
+ * relance d'un bouton ; chacun reçoit un lien personnel qui n'ouvre que ses
+ * nouvelles questions, et ce qu'il y écrit s'ajoute à sa réponse — jamais une
+ * deuxième.
+ *
+ * Un seul mécanisme pour six formulaires. Ce qui change d'un formulaire à
+ * l'autre — où sont les questions, où sont les réponses, qui reçoit l'email,
+ * comment les réponses s'enregistrent — tient dans un adaptateur.
+ */
+import {
+  CONTACT_SAYS,
+  contactProblemsOf,
+  fillTemplate,
+  firstNameOf,
+  followUpFieldIds,
+  missingRequired,
+  newFieldIdsSince,
+  newId,
+  prepForm,
+  reportForm,
+  sharedReport,
+  shownFieldIds,
+  uploadIdsIn,
+  type ApplicationConfig,
+  type FollowUpKind,
+  type FollowUpMark,
+  type FollowUpPage,
+  type FollowUpSummary,
+  type FormField,
+  type FormLang,
+  type OneToOneConfig,
+} from '@ceed/shared';
+import { randomBytes } from 'node:crypto';
+import { all, one } from '../db/client.js';
+import * as dir from '../db/directory.js';
+import * as repo from '../db/repo.js';
+import { HttpError } from '../routes/util.js';
+import { centersOf, currentCenter } from './centers.js';
+import { expertSettings } from './experts.js';
+import { writeBackToSheet } from './formSheet.js';
+import { post } from './mail.js';
+import { publicOrigin } from './platform.js';
+import { getJob, jobUploader } from './recruitment.js';
+import { cohortOf, editionSetup, fieldsAt } from './reporting.js';
+
+/** Une réponse déjà envoyée, et de quoi joindre qui l'a envoyée. */
+interface Target {
+  id: string;
+  submittedAt: string | null;
+  answers: Record<string, unknown>;
+  email: string;
+  name: string;
+  firstName: string;
+  /** La fiche de qui répond — les fichiers déposés par le lien lui reviennent. */
+  recordId: string | null;
+  /** La candidature dont dépend la réponse : ses fichiers s'y rattachent. */
+  candidateId: string | null;
+  orgId: string | null;
+  blockId: string | null;
+}
+
+/** Un formulaire et ses réponses. */
+interface Form {
+  /** Le nom du formulaire, tel que l'email et la page le disent. */
+  title: string;
+  /** Le programme — ou le centre — au nom duquel on écrit. */
+  from: string;
+  fields: FormField[];
+  targets: Target[];
+  /** Ses langues, quand il en a plusieurs. */
+  langs?: { languages: FormLang[]; baseLang: FormLang };
+}
+
+interface Adapter {
+  /** Le formulaire et toutes ses réponses envoyées. `scopeId` a déjà été vérifié pour ce centre. */
+  form(scopeId: string): Promise<Form>;
+  /** Enregistre les réponses complétées (toutes, anciennes et nouvelles) et ce qui en découle. */
+  save(scopeId: string, target: Target, merged: Record<string, unknown>, added: Record<string, unknown>, fields: FormField[], followUpId: string): Promise<void>;
+  /** Qui dépose un fichier par le lien. Rien : pas de fichier dans ce formulaire. */
+  uploader?(scopeId: string, followUpId: string): string | null;
+}
+
+const token = () => randomBytes(18).toString('base64url');
+const fuUploader = (followUpId: string) => `fu:${followUpId}`;
+
+/* ------------------------------------------------------------------ */
+/* Les six formulaires                                                  */
+/* ------------------------------------------------------------------ */
+
+async function blockOf(blockId: string, type: string) {
+  const ctx = await repo.blockContext(blockId);
+  if (!ctx || ctx.block.type !== type) throw new HttpError(404, 'Block not found.');
+  const edition = await repo.getEditionDetail(ctx.editionId);
+  return { ...ctx, programme: edition?.program.name ?? ctx.block.name };
+}
+
+const candidateTarget = (c: { id: string; orgId: string; personId?: string | null; email: string; contactName: string; contactFirstName?: string }, extra: Partial<Target>): Target => ({
+  id: c.id,
+  submittedAt: null,
+  answers: {},
+  email: c.email,
+  name: c.contactName,
+  firstName: firstNameOf(c.contactName, c.contactFirstName),
+  recordId: c.personId ?? null,
+  candidateId: c.id,
+  orgId: c.orgId,
+  blockId: null,
+  ...extra,
+});
+
+/** Les fichiers déposés par le lien rejoignent la candidature, au nom de qui répond. */
+async function attachToCandidacy(target: Target, added: Record<string, unknown>, followUpId: string): Promise<void> {
+  const ids = uploadIdsIn(Object.values(added));
+  if (!ids.length || !target.candidateId) return;
+  await all(
+    `update uploads set candidate_id = $1, uploaded_by = coalesce($3, uploaded_by)
+      where id = any($2::text[]) and uploaded_by = $4`,
+    [target.candidateId, ids, target.recordId, fuUploader(followUpId)],
+  );
+}
+
+const ADAPTERS: Record<FollowUpKind, Adapter> = {
+  application: {
+    async form(blockId) {
+      const { block, editionId, programme } = await blockOf(blockId, 'application');
+      const config = block.config as ApplicationConfig;
+      const candidates = (await repo.listCandidates(editionId)).filter((c) => c.originBlockId === blockId);
+      /* Envoyée au plus tard quand elle est entrée dans la base : une candidature importée avec sa date d'origine
+         ne se voit pas réclamer les questions qui existaient déjà à son arrivée. */
+      const arrived = new Map(
+        (await all<{ id: string; at: string }>('select id, greatest(submitted_at, created_at)::text as at from candidates where origin_block_id = $1', [blockId])).map((r) => [r.id, r.at]),
+      );
+      return {
+        title: block.name,
+        from: programme,
+        fields: config.fields,
+        langs: config,
+        targets: candidates.map((c) => candidateTarget(c, { submittedAt: arrived.get(c.id) ?? c.submittedAt, answers: c.answers ?? {}, blockId })),
+      };
+    },
+    async save(blockId, target, merged, added, fields, followUpId) {
+      await repo.updateCandidate(target.id, { answers: merged });
+      await attachToCandidacy(target, added, followUpId);
+      if (target.orgId) {
+        const who = target.recordId ? await dir.getRecord(target.recordId) : null;
+        const block = await repo.getBlock(blockId);
+        try {
+          await writeBackToSheet(target.orgId, fields, added, {
+            kind: 'member', id: target.recordId ?? '', name: who?.name ?? target.name, sourceLabel: block?.name ?? '',
+          });
+        } catch {
+          /* La fiche qui refuse une valeur ne défait pas la réponse. */
+        }
+      }
+    },
+    uploader: (_scope, id) => fuUploader(id),
+  },
+
+  hr: {
+    async form(jobId) {
+      /* Le centre du poste lui-même : la page du lien s'ouvre sans session, donc sans centre courant. */
+      const centerId = (await one<{ c: string }>('select center_id as c from hr_jobs where id = $1', [jobId]))?.c;
+      if (!centerId) throw new HttpError(404, 'This role no longer exists.');
+      const job = await getJob(centerId, jobId);
+      const rows = await all<{ id: string; firstName: string; lastName: string; email: string; answers: Record<string, unknown>; createdAt: string }>(
+        `select id, first_name as "firstName", last_name as "lastName", email, answers, created_at::text as "createdAt"
+           from hr_applicants where job_id = $1 and source = 'form'`,
+        [jobId],
+      );
+      return {
+        title: job.title,
+        from: (await one<{ name: string }>('select name from centers where id = $1', [centerId]))?.name ?? 'CEED',
+        fields: job.form.fields,
+        langs: job.form,
+        targets: rows.map((r) => {
+          const name = `${r.firstName} ${r.lastName}`.trim();
+          return {
+            id: r.id, submittedAt: r.createdAt, answers: r.answers ?? {}, email: r.email, name, firstName: firstNameOf(name, r.firstName),
+            recordId: null, candidateId: null, orgId: null, blockId: null,
+          };
+        }),
+      };
+    },
+    async save(_jobId, target, merged, _added, fields) {
+      /* Les libellés d'aujourd'hui, comme à l'envoi : une question retirée plus tard garde le sien. */
+      const labels = { ...((target.answers.__labels ?? {}) as object), ...Object.fromEntries(fields.map((f) => [f.id, { label: f.label, type: f.type }])) };
+      await all('update hr_applicants set answers = $2::jsonb, updated_at = now() where id = $1', [target.id, { ...merged, __labels: labels }]);
+    },
+    uploader: (jobId) => jobUploader(jobId),
+  },
+
+  expert: {
+    async form(centerId) {
+      const { form } = await expertSettings(centerId);
+      const rows = await all<{ id: string; firstName: string; lastName: string; email: string; recordId: string | null; recordName: string | null; recordEmail: string | null; answers: Record<string, unknown>; submittedAt: string }>(
+        `select e.id, e.first_name as "firstName", e.last_name as "lastName", e.email, e.record_id as "recordId",
+                r.name as "recordName", r.email as "recordEmail", e.answers, e.submitted_at::text as "submittedAt"
+           from experts e left join records r on r.id = e.record_id
+          where e.center_id = $1 and e.source = 'form' and e.submitted_at is not null and e.status <> 'rejected'`,
+        [centerId],
+      );
+      return {
+        title: 'Experts',
+        from: (await one<{ name: string }>('select name from centers where id = $1', [centerId]))?.name ?? 'CEED',
+        fields: form.fields,
+        langs: form,
+        targets: rows.map((r) => {
+          const name = `${r.firstName} ${r.lastName}`.trim() || r.recordName || '';
+          return {
+            id: r.id, submittedAt: r.submittedAt, answers: r.answers ?? {}, email: r.email || r.recordEmail || '', name,
+            firstName: firstNameOf(name, r.firstName), recordId: r.recordId, candidateId: null, orgId: null, blockId: null,
+          };
+        }),
+      };
+    },
+    async save(_centerId, target, merged) {
+      await all('update experts set answers = $2::jsonb, updated_at = now() where id = $1', [target.id, merged]);
+    },
+    /* Pas de fichier : le formulaire des experts n'en demande pas. */
+  },
+
+  prep: {
+    async form(blockId) {
+      const { block, editionId, programme } = await blockOf(blockId, 'one_to_one');
+      const config = block.config as OneToOneConfig;
+      const form = prepForm(config);
+      const meetings = form
+        ? await all<{ id: string; candidateId: string; prep: Record<string, unknown>; submittedAt: string }>(
+            `select id, candidate_id as "candidateId", prep, prep_submitted_at::text as "submittedAt"
+               from one_to_one_meetings where block_id = $1 and prep_submitted_at is not null and status <> 'cancelled'`,
+            [blockId],
+          )
+        : [];
+      const candidates = new Map((await repo.listCandidates(editionId)).map((c) => [c.id, c]));
+      return {
+        title: `${block.name} — préparation`,
+        from: programme,
+        fields: (form?.fields ?? []) as FormField[],
+        langs: config.prep,
+        targets: meetings.flatMap((m) => {
+          const c = candidates.get(m.candidateId);
+          return c ? [{ ...candidateTarget(c, { submittedAt: m.submittedAt, answers: m.prep ?? {}, blockId }), id: m.id }] : [];
+        }),
+      };
+    },
+    async save(_blockId, target, merged, added, _fields, followUpId) {
+      await all('update one_to_one_meetings set prep = $2::jsonb where id = $1', [target.id, merged]);
+      await attachToCandidacy(target, added, followUpId);
+    },
+    uploader: (_scope, id) => fuUploader(id),
+  },
+
+  report: {
+    async form(blockId) {
+      const { block, programme } = await blockOf(blockId, 'one_to_one');
+      const config = block.config as OneToOneConfig;
+      /* Un seul document pour les deux : la relance de la préparation le couvre. */
+      if (sharedReport(config)) return { title: block.name, from: programme, fields: [], targets: [] };
+      const meetings = await all<{ id: string; candidateId: string; orgName: string; personId: string; report: Record<string, unknown>; submittedAt: string }>(
+        `select m.id, m.candidate_id as "candidateId", coalesce(o.name, '') as "orgName",
+                m.person_id as "personId", m.report, m.report_submitted_at::text as "submittedAt"
+           from one_to_one_meetings m
+           join candidates c on c.id = m.candidate_id
+           left join records o on o.id = c.org_id
+          where m.block_id = $1 and m.report_submitted_at is not null and m.status <> 'cancelled'`,
+        [blockId],
+      );
+      const targets: Target[] = [];
+      for (const m of meetings) {
+        const person = await dir.getRecord(m.personId);
+        targets.push({
+          id: m.id, submittedAt: m.submittedAt, answers: m.report ?? {}, email: person?.email ?? '', name: person?.name ?? '',
+          firstName: person ? firstNameOf(person.name, person.firstName) : '', recordId: person?.id ?? null,
+          candidateId: m.candidateId, orgId: null, blockId,
+        });
+      }
+      return { title: `${block.name} — compte rendu`, from: programme, fields: reportForm(config).fields as FormField[], targets };
+    },
+    async save(_blockId, target, merged, added, _fields, followUpId) {
+      await all('update one_to_one_meetings set report = $2::jsonb where id = $1', [target.id, merged]);
+      await attachToCandidacy(target, added, followUpId);
+    },
+    uploader: (_scope, id) => fuUploader(id),
+  },
+
+  kpi: {
+    /* `scopeId` : « édition:moment ». La réponse : « moment:candidature ». */
+    async form(scopeId) {
+      const [editionId = '', momentId = ''] = scopeId.split(':');
+      const detail = await repo.getEditionDetail(editionId);
+      const moment = (await editionSetup(editionId)).moments.find((m) => m.id === momentId);
+      if (!detail || !moment) throw new HttpError(404, 'Moment not found.');
+      const cohort = new Map((await cohortOf(editionId)).map((c) => [c.id, c]));
+      const rows = await all<{ candidateId: string; answers: Record<string, unknown>; submittedAt: string }>(
+        `select candidate_id as "candidateId", answers, submitted_at::text as "submittedAt"
+           from kpi_responses where moment_id = $1 and edition_id = $2 and submitted_at is not null`,
+        [momentId, editionId],
+      );
+      return {
+        title: `Indicateurs — ${moment.name}`,
+        from: detail.program.name,
+        fields: await fieldsAt(editionId, detail.program.id, moment),
+        targets: rows.flatMap((r) => {
+          const c = cohort.get(r.candidateId);
+          return c ? [{ ...candidateTarget(c, { submittedAt: r.submittedAt, answers: r.answers ?? {} }), id: `${momentId}:${c.id}` }] : [];
+        }),
+      };
+    },
+    async save(scopeId, target, merged, added, fields, followUpId) {
+      const [, momentId = ''] = scopeId.split(':');
+      await all('update kpi_responses set answers = $3::text::jsonb, updated_at = now() where moment_id = $1 and candidate_id = $2', [
+        momentId, target.candidateId, JSON.stringify(merged),
+      ]);
+      await attachToCandidacy(target, added, followUpId);
+      if (target.orgId) {
+        const who = target.recordId ? await dir.getRecord(target.recordId) : null;
+        try {
+          await writeBackToSheet(target.orgId, fields, added, { kind: 'member', id: target.recordId ?? '', name: who?.name ?? target.name, sourceLabel: 'Reporting' });
+        } catch {
+          /* La fiche qui refuse une valeur ne défait pas la mesure. */
+        }
+      }
+    },
+    uploader: (_scope, id) => fuUploader(id),
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Côté équipe : qui a quelque chose à compléter, et la relance          */
+/* ------------------------------------------------------------------ */
+
+interface Sent {
+  targetId: string;
+  sentAt: string;
+  completedAt: string | null;
+}
+
+/** La dernière relance de chaque réponse. */
+async function lastSent(kind: FollowUpKind, scopeId: string): Promise<Map<string, Sent>> {
+  const rows = await all<Sent>(
+    `select distinct on (target_id) target_id as "targetId", sent_at::text as "sentAt", completed_at::text as "completedAt"
+       from follow_ups where kind = $1 and scope_id = $2 order by target_id, sent_at desc`,
+    [kind, scopeId],
+  );
+  return new Map(rows.map((r) => [r.targetId, r]));
+}
+
+/**
+ * L'état d'une réponse. Une relance ne vaut que pour les questions qu'elle a
+ * pu demander : une question ajoutée après elle remet « à compléter ».
+ */
+function markOf(fields: FormField[], target: Target, sent: Sent | undefined): FollowUpMark | null {
+  const pending = followUpFieldIds(fields, target.answers, target.submittedAt);
+  const newest = Math.max(0, ...pending.map((id) => Date.parse(fields.find((f) => f.id === id)?.addedAt ?? '') || 0));
+  const counts = sent && Date.parse(sent.sentAt) >= newest ? sent : undefined;
+  if (!pending.length && !counts) return null;
+  return {
+    pending: pending.length,
+    sentAt: counts?.sentAt ?? null,
+    completedAt: pending.length ? null : (counts?.completedAt ?? null),
+  };
+}
+
+export async function followUpSummary(kind: FollowUpKind, scopeId: string): Promise<FollowUpSummary> {
+  const form = await ADAPTERS[kind].form(scopeId);
+  const sent = await lastSent(kind, scopeId);
+  const marks: Record<string, FollowUpMark> = {};
+  for (const t of form.targets) {
+    const mark = markOf(form.fields, t, sent.get(t.id));
+    if (mark) marks[t.id] = mark;
+  }
+  const due = Object.values(marks).filter((m) => m.pending > 0);
+  return { marks, due: due.length, reachable: form.targets.filter((t) => marks[t.id]?.pending && t.email.trim()).length };
+}
+
+export const FOLLOW_UP_SUBJECT = '{{programme}} — quelques questions de plus';
+export const FOLLOW_UP_BODY = `Bonjour {{prenom}},
+
+Depuis votre réponse au formulaire « {{formulaire}} », nous y avons ajouté {{nombre}}. Pourriez-vous y répondre ? Vos réponses s'ajoutent à celles que vous avez déjà envoyées :
+{{lien}}
+
+Merci !`;
+
+/** Relance tous ceux qui ont quelque chose à compléter — y compris ceux déjà relancés qui n'ont pas répondu. */
+export async function sendFollowUps(kind: FollowUpKind, scopeId: string, byName: string): Promise<{ sent: number; skipped: number }> {
+  const form = await ADAPTERS[kind].form(scopeId);
+  const origin = await publicOrigin();
+  let sent = 0;
+  let skipped = 0;
+  for (const t of form.targets) {
+    const pending = followUpFieldIds(form.fields, t.answers, t.submittedAt);
+    if (!pending.length) continue;
+    const to = t.email.trim();
+    if (!to) {
+      skipped += 1;
+      continue;
+    }
+    const id = newId('fu', 12);
+    const key = token();
+    await all(
+      `insert into follow_ups (id, kind, scope_id, target_id, token, to_email, to_name, sent_by_name) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, kind, scopeId, t.id, key, to, t.name, byName],
+    );
+    const values = {
+      prenom: t.firstName || t.name,
+      programme: form.from,
+      formulaire: form.title,
+      nombre: pending.length === 1 ? 'une question' : `${pending.length} questions`,
+      lien: `${origin}/follow-up/${key}`,
+    };
+    await post({
+      kind: 'follow_up',
+      to,
+      toName: t.name,
+      subject: fillTemplate(FOLLOW_UP_SUBJECT, values),
+      body: fillTemplate(FOLLOW_UP_BODY, values),
+      recordId: t.recordId,
+      blockId: t.blockId,
+      candidateId: t.candidateId,
+    });
+    sent += 1;
+  }
+  return { sent, skipped };
+}
+
+/** Le centre d'une portée de relance, pour qu'une équipe n'agisse que chez elle. */
+export async function assertScopeHere(kind: FollowUpKind, scopeId: string): Promise<void> {
+  const here = currentCenter();
+  let owners: string[] = [];
+  if (kind === 'application' || kind === 'prep' || kind === 'report') owners = await centersOf('block', scopeId);
+  else if (kind === 'kpi') owners = await centersOf('edition', scopeId.split(':')[0] ?? '');
+  else if (kind === 'hr') owners = (await one('select 1 from hr_jobs where id = $1 and center_id = $2', [scopeId, here])) ? [here] : [];
+  else owners = scopeId === here ? [here] : [];
+  if (!owners.includes(here)) throw new HttpError(404, 'Not found in this centre.');
+}
+
+/* ------------------------------------------------------------------ */
+/* Côté personne relancée : la page du lien                             */
+/* ------------------------------------------------------------------ */
+
+interface Row {
+  id: string;
+  kind: FollowUpKind;
+  scopeId: string;
+  targetId: string;
+}
+
+async function rowOf(key: string): Promise<Row> {
+  const row = await one<Row>(
+    `select id, kind, scope_id as "scopeId", target_id as "targetId" from follow_ups where token = $1`,
+    [key],
+  );
+  if (!row) throw new HttpError(404, 'This link does not lead anywhere.');
+  return row;
+}
+
+async function resolve(key: string) {
+  const row = await rowOf(key);
+  const form = await ADAPTERS[row.kind].form(row.scopeId);
+  const target = form.targets.find((t) => t.id === row.targetId);
+  if (!target) throw new HttpError(404, 'This answer no longer exists.');
+  return { row, form, target };
+}
+
+/** Ce que la page montre : les nouvelles questions de cette réponse, et seulement elles. */
+export async function followUpPage(key: string): Promise<FollowUpPage> {
+  const { row, form, target } = await resolve(key);
+  const fresh = new Set(newFieldIdsSince(form.fields, target.answers, target.submittedAt));
+  /* Pour les règles « affichée seulement si » : les réponses dont dépend une nouvelle question, rien de plus. */
+  const parents = new Set(form.fields.filter((f) => fresh.has(f.id) && f.showIf).map((f) => f.showIf!.fieldId));
+  const context = Object.fromEntries(Object.entries(target.answers).filter(([k]) => parents.has(k) && !fresh.has(k)));
+  const done = await one<{ at: string | null }>('select completed_at::text as at from follow_ups where id = $1', [row.id]);
+  return {
+    title: form.title,
+    from: form.from,
+    name: target.firstName || target.name,
+    fields: form.fields.filter((f) => fresh.has(f.id) || parents.has(f.id)),
+    newIds: [...fresh],
+    answers: context,
+    completedAt: fresh.size ? null : (done?.at ?? new Date().toISOString()),
+    files: Boolean(ADAPTERS[row.kind].uploader),
+    languages: form.langs?.languages ?? [],
+    baseLang: form.langs?.baseLang ?? 'fr',
+  };
+}
+
+/** Les réponses aux nouvelles questions : vérifiées comme à l'envoi, ajoutées à la réponse existante. */
+export async function completeFollowUp(key: string, answers: Record<string, unknown>): Promise<{ done: boolean }> {
+  const { row, form, target } = await resolve(key);
+  const fresh = new Set(newFieldIdsSince(form.fields, target.answers, target.submittedAt));
+  if (!fresh.size) return { done: true };
+  const merged = { ...target.answers };
+  for (const [k, v] of Object.entries(answers)) if (fresh.has(k)) merged[k] = v;
+  /* Une nouvelle question que sa règle cache ne part pas. */
+  const shown = shownFieldIds(form.fields, merged);
+  for (const k of fresh) if (!shown.has(k)) delete merged[k];
+  const asked = form.fields.filter((f) => fresh.has(f.id));
+  const problems: Record<string, string> = {};
+  for (const f of missingRequired(form.fields, merged)) if (fresh.has(f.id)) problems[`answers.${f.id}`] = 'This answer is required.';
+  for (const [id, problem] of Object.entries(contactProblemsOf(asked, merged))) problems[`answers.${id}`] = CONTACT_SAYS[problem];
+  if (Object.keys(problems).length) throw new HttpError(422, 'Some answers are missing.', problems);
+
+  const added = Object.fromEntries(Object.entries(merged).filter(([k]) => fresh.has(k)));
+  /* Un fichier : seulement un fichier déposé par ce lien. */
+  const adapter = ADAPTERS[row.kind];
+  const owner = adapter.uploader?.(row.scopeId, row.id) ?? null;
+  const files = uploadIdsIn(Object.values(added));
+  if (files.length) {
+    if (!owner) throw new HttpError(422, 'This form takes no file.');
+    const ok = await all<{ id: string }>('select id from uploads where id = any($1::text[]) and uploaded_by = $2', [files, owner]);
+    if (ok.length !== new Set(files).size) throw new HttpError(422, 'A file cannot be attached here. Upload it again.');
+  }
+
+  await adapter.save(row.scopeId, target, merged, added, form.fields, row.id);
+  const left = followUpFieldIds(form.fields, merged, target.submittedAt);
+  if (!left.length) {
+    await all('update follow_ups set completed_at = now() where kind = $1 and target_id = $2 and completed_at is null', [row.kind, row.targetId]);
+  }
+  return { done: !left.length };
+}
+
+/** Qui dépose un fichier par ce lien — rien si le formulaire n'en prend pas. */
+export async function followUpUploader(key: string): Promise<string> {
+  const row = await rowOf(key);
+  const owner = ADAPTERS[row.kind].uploader?.(row.scopeId, row.id);
+  if (!owner) throw new HttpError(422, 'This form takes no file.');
+  return owner;
+}

@@ -10,6 +10,7 @@ import {
   type HrApplicant,
   type HrJob,
   type HrStage,
+  type FollowUpMark,
 } from '@ceed/shared';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -18,6 +19,7 @@ import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useAsync } from '../../lib/useAsync';
 import { useBoardDrag } from '../../ui/BoardDrag';
+import { FollowUpButton, FollowUpTag, useFollowUps } from '../../ui/FollowUp';
 import { Icon } from '../../ui/Icon';
 import { useToast } from '../../ui/Overlays';
 import { SearchBox } from '../../ui/SearchBox';
@@ -209,8 +211,12 @@ function JobView({ job, stages, canWrite, onJobChanged, onDeleted }: { job: HrJo
     (a) => (!langFilter || langOf(a) === langFilter) && (!q || `${a.name} ${a.email}`.toLowerCase().includes(q)),
   );
 
+  /* Les questions ajoutées au formulaire après coup : qui a quelque chose à compléter. */
+  const followUps = useFollowUps(canWrite ? `/api/recruitment/jobs/${job.id}/follow-ups` : null);
+  const marks = followUps.summary?.marks ?? {};
   const reload = () => {
     applicants.reload();
+    followUps.reload();
     onJobChanged();
   };
   const move = async (a: HrApplicant, stageId: string) => {
@@ -268,6 +274,7 @@ function JobView({ job, stages, canWrite, onJobChanged, onDeleted }: { job: HrJo
             <button className="btn sm" onClick={toggleStatus}>
               {job.status === 'open' ? 'Close' : 'Reopen'}
             </button>
+            <FollowUpButton followUps={followUps} what="candidates" />
             <button className="btn sm primary" onClick={() => setAdding(true)}>
               <Icon name="plus" size={13} /> Add candidate
             </button>
@@ -306,9 +313,9 @@ function JobView({ job, stages, canWrite, onJobChanged, onDeleted }: { job: HrJo
       ) : applicants.error ? (
         <div className="callout warn">{applicants.error}</div>
       ) : view === 'board' ? (
-        <Board applicants={all} stages={stages} canWrite={canWrite} onMove={move} onOpen={setOpen} />
+        <Board applicants={all} stages={stages} canWrite={canWrite} onMove={move} onOpen={setOpen} marks={marks} />
       ) : (
-        <ApplicantTable applicants={all} stages={stages} canWrite={canWrite} multilingual={multilingual} base={base} onMove={move} onOpen={setOpen} />
+        <ApplicantTable applicants={all} stages={stages} canWrite={canWrite} multilingual={multilingual} base={base} onMove={move} onOpen={setOpen} marks={marks} />
       )}
 
       {open && <ApplicantDrawer id={open} stages={stages} canWrite={canWrite} onClose={() => setOpen(null)} onChanged={reload} />}
@@ -335,7 +342,7 @@ function JobView({ job, stages, canWrite, onJobChanged, onDeleted }: { job: HrJo
           onDeleted={onDeleted}
         />
       )}
-      {formOpen && <JobFormDrawer job={job} onClose={() => setFormOpen(false)} onSaved={onJobChanged} />}
+      {formOpen && <JobFormDrawer job={job} onClose={() => setFormOpen(false)} onSaved={() => { onJobChanged(); followUps.reload(); }} />}
     </div>
   );
 }
@@ -350,12 +357,14 @@ function Board({
   canWrite,
   onMove,
   onOpen,
+  marks,
 }: {
   applicants: HrApplicant[];
   stages: HrStage[];
   canWrite: boolean;
   onMove: (a: HrApplicant, stageId: string) => void;
   onOpen: (id: string) => void;
+  marks: Record<string, FollowUpMark>;
 }) {
   const board = useBoardDrag((id, stageId) => {
     const a = applicants.find((x) => x.id === id);
@@ -393,6 +402,7 @@ function Board({
                     {a.source === 'manual' ? 'Added by hand' : 'Applied'} · {formatDate(a.createdAt)}
                     {a.lang ? ` · ${a.lang.toUpperCase()}` : ''}
                   </span>
+                  <FollowUpTag mark={marks[a.id]} />
                   <div className="row task-card-foot">
                     {a.cv && (
                       <a className="faint" style={{ fontSize: 11.5 }} href={`/api/uploads/${a.cv.uploadId}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
@@ -435,10 +445,12 @@ function ApplicantTable({
   base,
   onMove,
   onOpen,
+  marks,
 }: {
   applicants: HrApplicant[];
   stages: HrStage[];
   canWrite: boolean;
+  marks: Record<string, FollowUpMark>;
   multilingual: boolean;
   base: FormLang;
   onMove: (a: HrApplicant, stageId: string) => void;
@@ -469,6 +481,11 @@ function ApplicantTable({
                   {a.name}
                 </button>
                 {a.source === 'manual' && <span className="faint" style={{ fontSize: 11.5 }}> · by hand</span>}
+                {marks[a.id] && (
+                  <div style={{ marginTop: 3 }}>
+                    <FollowUpTag mark={marks[a.id]} />
+                  </div>
+                )}
               </td>
               <td>
                 {canWrite ? (

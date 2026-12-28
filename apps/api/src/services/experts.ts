@@ -38,6 +38,7 @@ import {
   missingRequired,
   CONTACT_SAYS,
   contactProblemsOf,
+  stampAddedAt,
 } from '@ceed/shared';
 import { randomBytes } from 'node:crypto';
 import { all, db, one } from '../db/client.js';
@@ -89,10 +90,11 @@ async function settingsOf(centerId: string): Promise<{ token: string; form: Expe
 export const expertSettings = settingsOf;
 
 export async function saveExpertForm(centerId: string, raw: unknown): Promise<ExpertForm> {
-  await settingsOf(centerId);
+  const before = await settingsOf(centerId);
   const form = parseExpertForm(raw);
   /* Pas de fichier : le formulaire est ouvert à tous, sans compte pour déposer. */
   form.fields = form.fields.filter((f) => f.type !== 'file').map((f) => (f.fields ? { ...f, fields: f.fields.filter((c) => c.type !== 'file') } : f));
+  form.fields = stampAddedAt(before.form.fields, form.fields);
   await all('update expert_settings set form = $2::jsonb, updated_at = now() where center_id = $1', [centerId, form]);
   return form;
 }

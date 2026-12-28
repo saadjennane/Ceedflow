@@ -13,11 +13,12 @@ import {
   type KpiMoment,
   type ReportingView,
 } from '@ceed/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useAsync } from '../../lib/useAsync';
 import { download, toWorkbook, type Cell } from '../../lib/xlsx';
+import { FollowUpButton, FollowUpTag, useFollowUps } from '../../ui/FollowUp';
 import { Icon } from '../../ui/Icon';
 import { useToast } from '../../ui/Overlays';
 import { ReportingSetup } from './ReportingSetup';
@@ -44,6 +45,13 @@ export function ReportsTab({ edition }: { edition: EditionDetail }) {
   /* Deux lectures : la cohorte, mesurée ; le programme, compté. */
   const [side, setSide] = useState<'startups' | 'programme'>('startups');
   const toast = useToast();
+  /* Un indicateur ajouté après qu'une startup a répondu : chaque moment envoyé a sa relance. */
+  const momentUrl = (m: KpiMoment) => `/api/editions/${edition.id}/reporting/moments/${m.id}/follow-ups`;
+  const followUps = useFollowUps(view.data ? view.data.moments.filter((m) => m.launchedAt).map(momentUrl) : null);
+  useEffect(() => {
+    followUps.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.data]);
 
   if (view.error) return <div className="empty">{view.error}</div>;
   if (!view.data) return <div className="empty">Loading…</div>;
@@ -167,11 +175,17 @@ export function ReportsTab({ edition }: { edition: EditionDetail }) {
                     <Icon name="send" size={12} /> Send
                   </button>
                 ) : (
-                  answered < data.cohort.length && (
-                    <button className="btn ghost sm" disabled={busy === m.id} onClick={() => launch(m, true)}>
-                      <Icon name="send" size={12} /> Remind {data.cohort.length - answered}
-                    </button>
-                  )
+                  <>
+                    {answered < data.cohort.length && (
+                      <button className="btn ghost sm" disabled={busy === m.id} onClick={() => launch(m, true)}>
+                        <Icon name="send" size={12} /> Remind {data.cohort.length - answered}
+                      </button>
+                    )}
+                    <FollowUpButton
+                      followUps={{ ...followUps, summary: followUps.parts[momentUrl(m)] ?? null, urls: [momentUrl(m)] }}
+                      what="startups"
+                    />
+                  </>
                 )}
               </div>
             </div>
@@ -218,7 +232,14 @@ export function ReportsTab({ edition }: { edition: EditionDetail }) {
                         return (
                           <td key={m.id} className="num">
                             {r?.submittedAt ? (
-                              shown(values[i]) || <span className="faint">—</span>
+                              <>
+                                {shown(values[i]) || <span className="faint">—</span>}
+                                {followUps.summary?.marks[`${m.id}:${c.candidateId}`] && (
+                                  <div style={{ marginTop: 3, fontSize: 11 }}>
+                                    <FollowUpTag mark={followUps.summary.marks[`${m.id}:${c.candidateId}`]} />
+                                  </div>
+                                )}
+                              </>
                             ) : m.launchedAt ? (
                               <span className="faint">{r ? 'draft' : 'waiting'}</span>
                             ) : (

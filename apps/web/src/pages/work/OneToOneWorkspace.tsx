@@ -31,12 +31,13 @@ import {
   formProgress,
   pendingConsents,
 } from '@ceed/shared';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { formatDate, todayIso } from '../../lib/format';
 import { useAsync } from '../../lib/useAsync';
 import { download, toWorkbook, type Cell } from '../../lib/xlsx';
 import { FormPageBody } from '../../ui/FormPages';
+import { FollowUpButton, FollowUpTag, useFollowUps } from '../../ui/FollowUp';
 import { Icon } from '../../ui/Icon';
 import { ConfirmDialog, Drawer, Modal, useToast } from '../../ui/Overlays';
 import { INVITE_WORDS } from '../builder/panels/OneToOnePanel';
@@ -115,6 +116,17 @@ export function OneToOneWorkspace({ block, onOpenSetup }: { block: Block; onOpen
   const [over, setOver] = useState<string | null>(null);
   const drag = useRef<Dragged | null>(null);
   const toast = useToast();
+  /* Les questions ajoutées après coup : à la préparation (la startup relancée), au compte rendu (l'interlocuteur). */
+  const setup = view.data?.config;
+  const followUps = {
+    prep: useFollowUps(setup && prepForm(setup) ? `/api/blocks/${block.id}/follow-ups/prep` : null),
+    report: useFollowUps(setup && !sharedReport(setup) ? `/api/blocks/${block.id}/follow-ups/report` : null),
+  };
+  useEffect(() => {
+    followUps.prep.reload();
+    followUps.report.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.data]);
 
   if (view.error) return <div className="empty">{view.error}</div>;
   if (!view.data) return <div className="empty">Loading…</div>;
@@ -342,7 +354,7 @@ export function OneToOneWorkspace({ block, onOpenSetup }: { block: Block; onOpen
       </div>
 
       {side === 'reporting' ? (
-        <Reports data={data} onOpen={setOpenId} />
+        <Reports data={data} onOpen={setOpenId} followUps={followUps} />
       ) : !current ? (
         /* Pas encore de journée : on peut déjà inviter (les startups réserveront
            quand les journées existeront) ou placer un rendez-vous hors journée. */
@@ -459,6 +471,8 @@ export function OneToOneWorkspace({ block, onOpenSetup }: { block: Block; onOpen
                                       </span>
                                     )}
                                     <DocProgress meeting={m} config={data.config} />
+                                    <FollowUpTag mark={followUps.prep.summary?.marks[m.id]} prefix="Prep" />
+                                    <FollowUpTag mark={followUps.report.summary?.marks[m.id]} prefix="Report" />
                                   </div>
                                 </button>
                                 <div className="seat-actions">
@@ -1695,7 +1709,15 @@ const asText = (v: unknown): string => {
   return String(v);
 };
 
-function Reports({ data, onOpen }: { data: View; onOpen: (id: string) => void }) {
+function Reports({
+  data,
+  onOpen,
+  followUps,
+}: {
+  data: View;
+  onOpen: (id: string) => void;
+  followUps: { prep: ReturnType<typeof useFollowUps>; report: ReturnType<typeof useFollowUps> };
+}) {
   const [tab, setTab] = useState<'summary' | 'startups' | 'responses'>('summary');
   const [person, setPerson] = useState('');
   const [startup, setStartup] = useState('');
@@ -1778,6 +1800,8 @@ function Reports({ data, onOpen }: { data: View; onOpen: (id: string) => void })
           </label>
         )}
         <div className="spacer" />
+        <FollowUpButton followUps={followUps.prep} label="Follow up startups" what="startups" />
+        <FollowUpButton followUps={followUps.report} label="Follow up interlocutors" what="interlocutors" />
         <button className="btn sm" disabled={!sent.length} onClick={exportAll}>
           <Icon name="file" size={13} /> Export
         </button>
@@ -1821,6 +1845,12 @@ function Reports({ data, onOpen }: { data: View; onOpen: (id: string) => void })
                     {m.orgName}
                     {startupPerson(m) && <div className="faint" style={{ fontSize: 12, fontWeight: 400 }}>{startupPerson(m)}</div>}
                     {!m.reportSubmittedAt && <span className="badge" style={{ marginLeft: 6 }}>Preparation only</span>}
+                    {(followUps.prep.summary?.marks[m.id] || followUps.report.summary?.marks[m.id]) && (
+                      <div className="row wrap" style={{ gap: 4, marginTop: 3 }}>
+                        <FollowUpTag mark={followUps.prep.summary?.marks[m.id]} prefix="Prep" />
+                        <FollowUpTag mark={followUps.report.summary?.marks[m.id]} prefix="Report" />
+                      </div>
+                    )}
                   </td>
                   <td className="muted">{meetingWith(m)}</td>
                   {fields.map((f) => (

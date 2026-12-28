@@ -24,6 +24,7 @@ import {
   type SourcingConfig,
   type Track,
   type TrackWithPhases,
+  stampAddedAt,
 } from '@ceed/shared';
 import { all, db, one } from './client.js';
 import { currentCenter, joinCenter } from '../services/centers.js';
@@ -308,6 +309,15 @@ function withoutDates(value: unknown): unknown {
   return value;
 }
 
+/** Une valeur sans les dates d'ajout de ses questions (`addedAt`), à toute profondeur. */
+function withoutAddedAt(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutAddedAt);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'addedAt').map(([k, v]) => [k, withoutAddedAt(v)]));
+  }
+  return value;
+}
+
 /** Ids in a value that are not to be kept: emptied where they stand alone, dropped from lists. */
 function without(value: unknown, gone: Set<string>): unknown {
   if (typeof value === 'string') return gone.has(value) ? null : value;
@@ -325,7 +335,9 @@ function without(value: unknown, gone: Set<string>): unknown {
  */
 function freshConfig(type: string, config: Record<string, unknown>, options: CopyOptions): Record<string, unknown> {
   const out: Record<string, unknown> = {
-    ...config,
+    /* La date d'ajout des questions est l'histoire de l'original : une copie
+       n'a encore aucune réponse, ses questions partent toutes « d'avant ». */
+    ...(withoutAddedAt(config) as Record<string, unknown>),
     visibility: type === 'application' ? 'closed' : 'auto',
     visibilitySetAt: null,
     openedAt: null,
@@ -764,6 +776,21 @@ export async function pasteBlock(sourceId: string, phaseId: string, at?: number)
   });
 }
 
+/**
+ * La date d'ajout des questions d'une brique : celles de la candidature, de la
+ * préparation et du compte rendu d'un One to One. C'est elle qui dit, plus
+ * tard, ce qu'une réponse déjà envoyée n'a pas pu voir (la relance).
+ */
+function stampBlockFields(type: string, before: unknown, after: unknown): void {
+  const b = (before ?? {}) as Record<string, any>;
+  const a = after as Record<string, any>;
+  if (type === 'application' && Array.isArray(a.fields)) a.fields = stampAddedAt(b.fields, a.fields);
+  if (type === 'one_to_one') {
+    if (a.prep && Array.isArray(a.prep.fields)) a.prep.fields = stampAddedAt(b.prep?.fields, a.prep.fields);
+    if (a.report && Array.isArray(a.report.fields)) a.report.fields = stampAddedAt(b.report?.fields, a.report.fields);
+  }
+}
+
 export async function updateBlock(id: string, patch: { name?: string; config?: Record<string, unknown> }) {
   const conn = await db();
   const current = await one<Block>(`select ${BLOCK_COLS} from blocks where id = $1`, [id]);
@@ -772,6 +799,7 @@ export async function updateBlock(id: string, patch: { name?: string; config?: R
   if (patch.config !== undefined) {
     // Merge so a drawer can send only the keys it edits.
     const merged = parseBlockConfig(current.type, { ...(current.config as object), ...patch.config });
+    stampBlockFields(current.type, current.config, merged);
     await conn.query('update blocks set config = $2 where id = $1', [id, merged]);
   }
   const row = (await one<Block>(`select ${BLOCK_COLS} from blocks where id = $1`, [id]))!;
