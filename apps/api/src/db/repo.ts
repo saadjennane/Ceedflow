@@ -309,11 +309,11 @@ function withoutDates(value: unknown): unknown {
   return value;
 }
 
-/** Une valeur sans les dates d'ajout de ses questions (`addedAt`), à toute profondeur. */
+/** Une valeur sans les dates d'ajout et de modification de ses questions (`addedAt`, `changedAt`), à toute profondeur. */
 function withoutAddedAt(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutAddedAt);
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'addedAt').map(([k, v]) => [k, withoutAddedAt(v)]));
+    return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'addedAt' && k !== 'changedAt').map(([k, v]) => [k, withoutAddedAt(v)]));
   }
   return value;
 }

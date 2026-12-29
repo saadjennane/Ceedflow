@@ -1,9 +1,13 @@
 /**
- * Les relances : une question ajoutée à un formulaire après qu'on y a répondu.
+ * Les relances : une question ajoutée à un formulaire, ou modifiée, après
+ * qu'on y a répondu.
  *
- * Chaque question porte sa date d'ajout (`addedAt`, posée par le serveur). Une
- * réponse envoyée avant n'a pas pu la voir : si la question est affichée pour
- * cette personne et restée vide, il y a quelque chose à compléter. L'équipe
+ * Chaque question porte sa date d'ajout (`addedAt`) et de dernière
+ * modification (`changedAt`), posées par le serveur. Une réponse envoyée avant
+ * n'a pas pu la voir telle qu'elle est : une question ajoutée depuis et restée
+ * vide, ou modifiée depuis et pas répondue par un lien de relance après la
+ * modification, et affichée pour cette personne — il y a quelque chose à
+ * compléter. L'équipe
  * relance d'un bouton ; chacun reçoit un lien personnel qui n'ouvre que ses
  * nouvelles questions, et ce qu'il y écrit s'ajoute à sa réponse — jamais une
  * deuxième.
@@ -14,6 +18,7 @@
  */
 import {
   CONTACT_SAYS,
+  changedFieldIdsSince,
   contactProblemsOf,
   fillTemplate,
   firstNameOf,
@@ -22,6 +27,7 @@ import {
   newFieldIdsSince,
   newId,
   prepForm,
+  questionStamp,
   reportForm,
   sharedReport,
   shownFieldIds,
@@ -351,12 +357,32 @@ async function lastSent(kind: FollowUpKind, scopeId: string): Promise<Map<string
 }
 
 /**
- * L'état d'une réponse. Une relance ne vaut que pour les questions qu'elle a
- * pu demander : une question ajoutée après elle remet « à compléter ».
+ * Quand chaque réponse a répondu à chaque question par un lien de relance —
+ * la plus récente, toutes relances confondues.
  */
-function markOf(fields: FormField[], target: Target, sent: Sent | undefined): FollowUpMark | null {
-  const pending = followUpFieldIds(fields, target.answers, target.submittedAt);
-  const newest = Math.max(0, ...pending.map((id) => Date.parse(fields.find((f) => f.id === id)?.addedAt ?? '') || 0));
+async function answeredOf(kind: FollowUpKind, scopeId: string, targetId?: string): Promise<Map<string, Record<string, string>>> {
+  const rows = await all<{ targetId: string; answered: Record<string, string> | string | null }>(
+    `select target_id as "targetId", answered from follow_ups
+      where kind = $1 and scope_id = $2 and ($3::text is null or target_id = $3) and answered <> '{}'::jsonb`,
+    [kind, scopeId, targetId ?? null],
+  );
+  const out = new Map<string, Record<string, string>>();
+  for (const r of rows) {
+    const got = (typeof r.answered === 'string' ? JSON.parse(r.answered) : r.answered ?? {}) as Record<string, string>;
+    const acc = out.get(r.targetId) ?? {};
+    for (const [id, at] of Object.entries(got)) if (!acc[id] || Date.parse(at) > Date.parse(acc[id])) acc[id] = at;
+    out.set(r.targetId, acc);
+  }
+  return out;
+}
+
+/**
+ * L'état d'une réponse. Une relance ne vaut que pour les questions qu'elle a
+ * pu demander : une question ajoutée ou modifiée après elle remet « à compléter ».
+ */
+function markOf(fields: FormField[], target: Target, sent: Sent | undefined, answered: Record<string, string> = {}): FollowUpMark | null {
+  const pending = followUpFieldIds(fields, target.answers, target.submittedAt, answered);
+  const newest = Math.max(0, ...pending.map((id) => questionStamp(fields.find((f) => f.id === id))));
   const counts = sent && Date.parse(sent.sentAt) >= newest ? sent : undefined;
   if (!pending.length && !counts) return null;
   return {
@@ -369,9 +395,10 @@ function markOf(fields: FormField[], target: Target, sent: Sent | undefined): Fo
 export async function followUpSummary(kind: FollowUpKind, scopeId: string): Promise<FollowUpSummary> {
   const form = await ADAPTERS[kind].form(scopeId);
   const sent = await lastSent(kind, scopeId);
+  const answered = await answeredOf(kind, scopeId);
   const marks: Record<string, FollowUpMark> = {};
   for (const t of form.targets) {
-    const mark = markOf(form.fields, t, sent.get(t.id));
+    const mark = markOf(form.fields, t, sent.get(t.id), answered.get(t.id));
     if (mark) marks[t.id] = mark;
   }
   const due = Object.values(marks).filter((m) => m.pending > 0);
@@ -381,7 +408,7 @@ export async function followUpSummary(kind: FollowUpKind, scopeId: string): Prom
 export const FOLLOW_UP_SUBJECT = '{{programme}} — quelques questions de plus';
 export const FOLLOW_UP_BODY = `Bonjour {{prenom}},
 
-Depuis votre réponse au formulaire « {{formulaire}} », nous y avons ajouté {{nombre}}. Pourriez-vous y répondre ? Vos réponses s'ajoutent à celles que vous avez déjà envoyées :
+Depuis votre réponse au formulaire « {{formulaire}} », nous y avons {{nombre}}. Pourriez-vous y répondre ? Vos réponses s'ajoutent à celles que vous avez déjà envoyées :
 {{lien}}
 
 Merci !`;
@@ -390,10 +417,11 @@ Merci !`;
 export async function sendFollowUps(kind: FollowUpKind, scopeId: string, byName: string): Promise<{ sent: number; skipped: number }> {
   const form = await ADAPTERS[kind].form(scopeId);
   const origin = await publicOrigin();
+  const answered = await answeredOf(kind, scopeId);
   let sent = 0;
   let skipped = 0;
   for (const t of form.targets) {
-    const pending = followUpFieldIds(form.fields, t.answers, t.submittedAt);
+    const pending = followUpFieldIds(form.fields, t.answers, t.submittedAt, answered.get(t.id));
     if (!pending.length) continue;
     const to = t.email.trim();
     if (!to) {
@@ -410,7 +438,7 @@ export async function sendFollowUps(kind: FollowUpKind, scopeId: string, byName:
       prenom: t.firstName || t.name,
       programme: form.from,
       formulaire: form.title,
-      nombre: pending.length === 1 ? 'une question' : `${pending.length} questions`,
+      nombre: whatChanged(pending, new Set(changedFieldIdsSince(form.fields, t.answers, t.submittedAt, answered.get(t.id)))),
       lien: `${origin}/follow-up/${key}`,
     };
     await post({
@@ -426,6 +454,16 @@ export async function sendFollowUps(kind: FollowUpKind, scopeId: string, byName:
     sent += 1;
   }
   return { sent, skipped };
+}
+
+/** « ajouté une question », « modifié 2 questions », « ajouté ou modifié 3 questions ». */
+function whatChanged(pending: string[], changed: Set<string>): string {
+  const n = pending.length;
+  const count = n === 1 ? 'une question' : `${n} questions`;
+  const mod = pending.filter((id) => changed.has(id)).length;
+  if (!mod) return `ajouté ${count}`;
+  if (mod === n) return `modifié ${count}`;
+  return `ajouté ou modifié ${count}`;
 }
 
 /** Le centre d'une portée de relance, pour qu'une équipe n'agisse que chez elle. */
@@ -464,16 +502,19 @@ async function resolve(key: string) {
   const form = await ADAPTERS[row.kind].form(row.scopeId);
   const target = form.targets.find((t) => t.id === row.targetId);
   if (!target) throw new HttpError(404, 'This answer no longer exists.');
-  return { row, form, target };
+  const answered = (await answeredOf(row.kind, row.scopeId, row.targetId)).get(row.targetId) ?? {};
+  return { row, form, target, answered };
 }
 
-/** Ce que la page montre : les nouvelles questions de cette réponse, et seulement elles. */
+/** Ce que la page montre : les questions nouvelles ou modifiées de cette réponse, et seulement elles. */
 export async function followUpPage(key: string): Promise<FollowUpPage> {
-  const { row, form, target } = await resolve(key);
-  const fresh = new Set(newFieldIdsSince(form.fields, target.answers, target.submittedAt));
-  /* Pour les règles « affichée seulement si » : les réponses dont dépend une nouvelle question, rien de plus. */
+  const { row, form, target, answered } = await resolve(key);
+  const fresh = new Set(newFieldIdsSince(form.fields, target.answers, target.submittedAt, answered));
+  const changed = changedFieldIdsSince(form.fields, target.answers, target.submittedAt, answered);
+  /* Pour les règles « affichée seulement si » : les réponses dont dépend une nouvelle question, rien de plus.
+     Une question modifiée reprend la réponse déjà donnée : on la confirme ou on la change. */
   const parents = new Set(form.fields.filter((f) => fresh.has(f.id) && f.showIf).map((f) => f.showIf!.fieldId));
-  const context = Object.fromEntries(Object.entries(target.answers).filter(([k]) => parents.has(k) && !fresh.has(k)));
+  const context = Object.fromEntries(Object.entries(target.answers).filter(([k]) => (parents.has(k) && !fresh.has(k)) || changed.includes(k)));
   const done = await one<{ at: string | null }>('select completed_at::text as at from follow_ups where id = $1', [row.id]);
   return {
     title: form.title,
@@ -481,6 +522,7 @@ export async function followUpPage(key: string): Promise<FollowUpPage> {
     name: target.firstName || target.name,
     fields: form.fields.filter((f) => fresh.has(f.id) || parents.has(f.id)),
     newIds: [...fresh],
+    changedIds: changed,
     answers: context,
     completedAt: fresh.size ? null : (done?.at ?? new Date().toISOString()),
     files: Boolean(ADAPTERS[row.kind].uploader),
@@ -489,27 +531,35 @@ export async function followUpPage(key: string): Promise<FollowUpPage> {
   };
 }
 
-/** Les réponses aux nouvelles questions : vérifiées comme à l'envoi, ajoutées à la réponse existante. */
+/** Les réponses aux questions nouvelles ou modifiées : vérifiées comme à l'envoi, ajoutées à la réponse existante. */
 export async function completeFollowUp(key: string, answers: Record<string, unknown>): Promise<{ done: boolean }> {
-  const { row, form, target } = await resolve(key);
-  const fresh = new Set(newFieldIdsSince(form.fields, target.answers, target.submittedAt));
+  const { row, form, target, answered } = await resolve(key);
+  const fresh = new Set(newFieldIdsSince(form.fields, target.answers, target.submittedAt, answered));
   if (!fresh.size) return { done: true };
   const merged = { ...target.answers };
   for (const [k, v] of Object.entries(answers)) if (fresh.has(k)) merged[k] = v;
-  /* Une nouvelle question que sa règle cache ne part pas. */
+  /* Une question que sa règle cache ne part pas — et ne retire pas la réponse déjà donnée. */
   const shown = shownFieldIds(form.fields, merged);
-  for (const k of fresh) if (!shown.has(k)) delete merged[k];
+  for (const k of fresh) {
+    if (shown.has(k)) continue;
+    if (k in target.answers) merged[k] = target.answers[k];
+    else delete merged[k];
+  }
   const asked = form.fields.filter((f) => fresh.has(f.id));
   const problems: Record<string, string> = {};
   for (const f of missingRequired(form.fields, merged)) if (fresh.has(f.id)) problems[`answers.${f.id}`] = 'This answer is required.';
   for (const [id, problem] of Object.entries(contactProblemsOf(asked, merged))) problems[`answers.${id}`] = CONTACT_SAYS[problem];
   if (Object.keys(problems).length) throw new HttpError(422, 'Some answers are missing.', problems);
 
-  const added = Object.fromEntries(Object.entries(merged).filter(([k]) => fresh.has(k)));
+  /* Ce que le lien apporte : une réponse d'avant confirmée telle quelle ne réécrit rien (ni la fiche, ni ses fichiers). */
+  const same = (k: string) => k in target.answers && JSON.stringify(target.answers[k]) === JSON.stringify(merged[k]);
+  const added = Object.fromEntries(Object.entries(merged).filter(([k]) => fresh.has(k) && !same(k)));
   /* Un fichier : seulement un fichier déposé par ce lien. */
   const adapter = ADAPTERS[row.kind];
   const owner = adapter.uploader?.(row.scopeId, row.id) ?? null;
-  const files = uploadIdsIn(Object.values(added));
+  /* Le fichier déjà envoyé d'une question modifiée reste le sien : seuls les nouveaux sont vérifiés. */
+  const had = new Set(uploadIdsIn(Object.values(target.answers)));
+  const files = uploadIdsIn(Object.values(added)).filter((id) => !had.has(id));
   if (files.length) {
     if (!owner) throw new HttpError(422, 'This form takes no file.');
     const ok = await all<{ id: string }>('select id from uploads where id = any($1::text[]) and uploaded_by = $2', [files, owner]);
@@ -517,7 +567,11 @@ export async function completeFollowUp(key: string, answers: Record<string, unkn
   }
 
   await adapter.save(row.scopeId, target, merged, added, form.fields, row.id);
-  const left = followUpFieldIds(form.fields, merged, target.submittedAt);
+  /* Répondu aujourd'hui, par ce lien : une modification plus ancienne ne le redemande plus. */
+  const now = new Date().toISOString();
+  const answeredNow = Object.fromEntries([...fresh].filter((k) => shown.has(k)).map((k) => [k, now]));
+  await all(`update follow_ups set answered = answered || $2::text::jsonb where id = $1`, [row.id, JSON.stringify(answeredNow)]);
+  const left = followUpFieldIds(form.fields, merged, target.submittedAt, { ...answered, ...answeredNow });
   if (!left.length) {
     await all('update follow_ups set completed_at = now() where kind = $1 and target_id = $2 and completed_at is null', [row.kind, row.targetId]);
   }

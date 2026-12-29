@@ -229,6 +229,11 @@ const baseFieldSchema = z.object({
    * réglage, tenue pour ancienne. Sert à la relance (voir `followUpFieldIds`).
    */
   addedAt: z.string().optional(),
+  /**
+   * Quand son sens a changé pour la dernière fois (intitulé, type, choix…) —
+   * posé par le serveur comme `addedAt`. Une réponse envoyée avant est à revoir.
+   */
+  changedAt: z.string().optional(),
 });
 
 export const formFieldSchema = baseFieldSchema.extend({
@@ -460,35 +465,96 @@ export type FormField = z.infer<typeof formFieldSchema>;
  * déjà là garde la sienne (ou n'en a pas, si elle date d'avant), une question
  * nouvelle prend `now`. Ce que la page envoie pour `addedAt` est ignoré.
  */
-export function stampAddedAt<F extends { id: string; addedAt?: string }>(before: readonly F[] | undefined, after: readonly F[], now = new Date().toISOString()): F[] {
+export function stampAddedAt<F extends { id: string; addedAt?: string; changedAt?: string }>(before: readonly F[] | undefined, after: readonly F[], now = new Date().toISOString()): F[] {
   const known = new Map((before ?? []).map((f) => [f.id, f]));
   return after.map((f) => {
     const prev = known.get(f.id);
-    const { addedAt: _ignored, ...rest } = f;
+    const { addedAt: _ignored, changedAt: _ignoredToo, ...rest } = f;
     const addedAt = prev ? prev.addedAt : now;
-    return (addedAt ? { ...rest, addedAt } : rest) as F;
+    /* Une question déjà là dont le sens a changé : la date de la modification. */
+    const changedAt = prev ? (questionChanged(prev, f) ? now : prev.changedAt) : undefined;
+    return { ...rest, ...(addedAt ? { addedAt } : {}), ...(changedAt ? { changedAt } : {}) } as F;
   });
 }
 
 /**
- * Les questions qu'une réponse envoyée n'a pas pu voir : ajoutées après son
- * envoi, et restées sans réponse. Toutes, qu'on les voie ou non aujourd'hui —
- * une nouvelle question peut dépendre d'une autre nouvelle question.
+ * Ce qui change le sens d'une question, et donc ce qu'on a pu y répondre :
+ * son intitulé, son type, ses choix, les questions d'un groupe, et le passage
+ * en « obligatoire ». Pas le texte d'aide, les traductions, la page, la
+ * colonne du tableau ni la condition d'affichage.
  */
-export function newFieldIdsSince(fields: readonly FormField[], answers: Record<string, unknown>, submittedAt: string | null | undefined): string[] {
-  if (!submittedAt) return [];
-  const sent = Date.parse(submittedAt);
-  if (Number.isNaN(sent)) return [];
-  return fields.filter((f) => f.addedAt && Date.parse(f.addedAt) > sent && blankAnswer(answers[f.id])).map((f) => f.id);
+function questionChanged(before: object, after: object): boolean {
+  type Q = { type?: string; label?: string; options?: string[]; required?: boolean; fields?: Q[] };
+  const sense = (q: Q): unknown => ({
+    type: q.type ?? '',
+    label: (q.label ?? '').trim(),
+    options: (q.options ?? []).map((o) => o.trim()),
+    fields: (q.fields ?? []).map((c) => ({ id: (c as { id?: string }).id, ...(sense(c) as object), required: Boolean(c.required) })),
+  });
+  const b = before as Q;
+  const a = after as Q;
+  if (Boolean(a.required) && !b.required) return true;
+  return JSON.stringify(sense(b)) !== JSON.stringify(sense(a));
+}
+
+/** La dernière fois qu'une question a bougé : ajoutée ou modifiée. */
+export function questionStamp(field: Pick<FormField, 'addedAt' | 'changedAt'> | undefined): number {
+  return Math.max(Date.parse(field?.addedAt ?? '') || 0, Date.parse(field?.changedAt ?? '') || 0);
 }
 
 /**
- * Ce qu'il reste à compléter, pour une réponse : les nouvelles questions
- * (`newFieldIdsSince`) que cette personne voit, avec ses réponses.
+ * Les questions qu'une réponse envoyée n'a pas pu voir telles qu'elles sont :
+ * ajoutées après son envoi et restées sans réponse, ou modifiées après son
+ * envoi et pas répondues depuis (`answeredAt` : quand la personne a répondu à
+ * chaque question par un lien de relance). Toutes, qu'on les voie ou non
+ * aujourd'hui — une nouvelle question peut dépendre d'une autre.
+ */
+export function newFieldIdsSince(
+  fields: readonly FormField[],
+  answers: Record<string, unknown>,
+  submittedAt: string | null | undefined,
+  answeredAt: Record<string, string> = {},
+): string[] {
+  if (!submittedAt) return [];
+  const sent = Date.parse(submittedAt);
+  if (Number.isNaN(sent)) return [];
+  return fields
+    .filter((f) => {
+      if (f.addedAt && Date.parse(f.addedAt) > sent && blankAnswer(answers[f.id])) return true;
+      const changed = Date.parse(f.changedAt ?? '') || 0;
+      return changed > sent && changed > (Date.parse(answeredAt[f.id] ?? '') || 0);
+    })
+    .map((f) => f.id);
+}
+
+/**
+ * Parmi elles, celles qui sont à revoir parce qu'elles ont été modifiées — et
+ * non parce qu'elles sont nouvelles et vides : la personne y a déjà répondu,
+ * ou elles existaient quand elle a répondu.
+ */
+export function changedFieldIdsSince(
+  fields: readonly FormField[],
+  answers: Record<string, unknown>,
+  submittedAt: string | null | undefined,
+  answeredAt: Record<string, string> = {},
+): string[] {
+  const fresh = new Set(newFieldIdsSince(fields, answers, submittedAt, answeredAt));
+  const sent = Date.parse(submittedAt ?? '');
+  return fields.filter((f) => fresh.has(f.id) && !(f.addedAt && Date.parse(f.addedAt) > sent && blankAnswer(answers[f.id]))).map((f) => f.id);
+}
+
+/**
+ * Ce qu'il reste à compléter, pour une réponse : les questions nouvelles ou
+ * modifiées (`newFieldIdsSince`) que cette personne voit, avec ses réponses.
  * Une case d'acceptation non obligatoire ne compte pas — rien n'y manque.
  */
-export function followUpFieldIds(fields: readonly FormField[], answers: Record<string, unknown>, submittedAt: string | null | undefined): string[] {
-  const fresh = new Set(newFieldIdsSince(fields, answers, submittedAt));
+export function followUpFieldIds(
+  fields: readonly FormField[],
+  answers: Record<string, unknown>,
+  submittedAt: string | null | undefined,
+  answeredAt: Record<string, string> = {},
+): string[] {
+  const fresh = new Set(newFieldIdsSince(fields, answers, submittedAt, answeredAt));
   if (!fresh.size) return [];
   const shown = shownFieldIds(fields, answers);
   return fields.filter((f) => fresh.has(f.id) && shown.has(f.id) && !(f.type === 'consent' && !f.required)).map((f) => f.id);

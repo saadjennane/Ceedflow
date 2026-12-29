@@ -1,6 +1,7 @@
 /**
- * Les relances : des questions ajoutées à un formulaire après qu'on y a
- * répondu (voir `followUpFieldIds`), et le lien qui demande de les compléter.
+ * Les relances : des questions ajoutées à un formulaire, ou modifiées, après
+ * qu'on y a répondu (voir `followUpFieldIds`), et le lien qui demande de les
+ * compléter.
  */
 import type { FormField } from './blocks.js';
 import type { FormLang } from './formLang.js';
@@ -11,7 +12,7 @@ export type FollowUpKind = (typeof FOLLOW_UP_KINDS)[number];
 
 /** Où en est une réponse. */
 export interface FollowUpMark {
-  /** Les nouvelles questions encore vides, qu'elle voit. */
+  /** Les questions nouvelles ou modifiées encore à remplir, qu'elle voit. */
   pending: number;
   /** La dernière relance qui les demandait — rien : personne n'a été relancé. */
   sentAt: string | null;
@@ -36,7 +37,9 @@ export interface FollowUpPage {
   /** Les nouvelles questions, et celles dont elles dépendent (lues, pas posées). */
   fields: FormField[];
   newIds: string[];
-  /** Les réponses déjà données dont dépendent les nouvelles questions. */
+  /** Parmi elles, celles qui existaient déjà et ont été modifiées : leur réponse d'avant est dans `answers`. */
+  changedIds: string[];
+  /** Les réponses déjà données dont dépendent les nouvelles questions, et celles des questions modifiées. */
   answers: Record<string, unknown>;
   /** Plus rien à compléter. */
   completedAt: string | null;

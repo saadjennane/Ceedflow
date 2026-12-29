@@ -2,7 +2,7 @@
  * Les relances, côté équipe : le bouton « Follow up (N) » au-dessus d'une
  * liste de réponses, et l'indicateur posé sur chaque réponse.
  *
- * Une question ajoutée à un formulaire après qu'on y a répondu : la réponse a
+ * Une question ajoutée à un formulaire, ou modifiée, après qu'on y a répondu : la réponse a
  * quelque chose à compléter. Le serveur le calcule (voir `followUpFieldIds`) ;
  * ici on l'affiche, et on relance d'un clic.
  */
@@ -86,7 +86,7 @@ export function FollowUpButton({
         className="btn sm"
         disabled={busy}
         onClick={() => setAsking(true)}
-        title="Questions were added after these answers were sent. Ask them to complete."
+        title="Questions were added or changed after these answers were sent. Ask them to complete."
       >
         {label} ({n})
       </button>
@@ -95,7 +95,7 @@ export function FollowUpButton({
           title={label}
           body={
             <>
-              {summary.reachable} {summary.reachable === 1 ? 'person' : what} will get an email with a personal link to the new questions — only those, added to what they already sent.
+              {summary.reachable} {summary.reachable === 1 ? 'person' : what} will get an email with a personal link to the new or changed questions — only those, added to what they already sent.
               {unreachable > 0 && ` ${unreachable} without an email address will be left out.`}
             </>
           }

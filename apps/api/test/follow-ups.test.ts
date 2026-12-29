@@ -49,6 +49,27 @@ describe('follow-up rules', () => {
     assert.deepEqual(followUpFieldIds(fields, { ...answers, kind: 'y' }, '2026-02-01 10:00:00+00'), ['late', 'ifY']);
     assert.deepEqual(followUpFieldIds(fields, answers, null), [], 'nothing sent: nothing to complete');
   });
+
+  it('dates a change of meaning — label, type, choices, made required — and not a change of help text', () => {
+    const t0 = '2026-01-01T00:00:00.000Z';
+    const now = '2026-06-01T00:00:00.000Z';
+    const before = [field('a', { addedAt: t0 }), field('b', { addedAt: t0 }), field('c', { type: 'select', options: ['x'], addedAt: t0 }), field('d', { addedAt: t0 }), field('e', { addedAt: t0, changedAt: '2026-02-01T00:00:00.000Z' })];
+    const after = stampAddedAt(
+      before,
+      [field('a', { label: 'A, reworded' }), field('b', { help: 'More help', changedAt: '1999-01-01T00:00:00.000Z' }), field('c', { type: 'select', options: ['x', 'y'] }), field('d', { required: true }), field('e')],
+      now,
+    );
+    assert.deepEqual(after.map((f) => f.changedAt), [now, undefined, now, now, '2026-02-01T00:00:00.000Z']);
+    assert.ok(after.every((f) => f.addedAt === t0), 'a change keeps the date it was added');
+  });
+
+  it('asks again for a question changed after the answer, until it is answered by a link after the change', () => {
+    const fields = [field('a', { changedAt: '2026-03-01T00:00:00.000Z' }), field('b', { changedAt: '2026-01-01T00:00:00.000Z' })];
+    const answers = { a: 'old', b: 'old' };
+    assert.deepEqual(followUpFieldIds(fields, answers, '2026-02-01 10:00:00+00'), ['a']);
+    assert.deepEqual(followUpFieldIds(fields, answers, '2026-02-01 10:00:00+00', { a: '2026-03-02T00:00:00.000Z' }), []);
+    assert.deepEqual(followUpFieldIds(fields, answers, '2026-02-01 10:00:00+00', { a: '2026-02-15T00:00:00.000Z' }), ['a'], 'answered before the change: asked again');
+  });
 });
 
 describe('follow-ups', { skip: skipWithoutServer }, () => {
@@ -180,6 +201,43 @@ describe('follow-ups', { skip: skipWithoutServer }, () => {
     const mine = await repo.saveUpload({ filename: 'cin.pdf', mime: 'application/pdf', bytes: Buffer.from('%PDF cin'), fieldId: '', uploadedBy: `hr:${jobId}` });
     const ok = await app.inject({ method: 'POST', url: `/api/public/follow-ups/${again}`, payload: { answers: { id: { uploadId: mine.id, filename: 'cin.pdf' } } } });
     assert.equal(ok.statusCode, 200, ok.body);
+  });
+
+  it('asks again for a changed question, with the earlier answer filled in, and keeps the file already sent', async () => {
+    const [prev] = await all<{ form: { fields: FormField[] } }>('select form from hr_jobs where id = $1', [jobId]);
+    /* Le texte d'aide seul ne relance personne. */
+    await staff('PUT', `/api/recruitment/jobs/${jobId}/form`, form([field('why', { help: 'Deux lignes suffisent.' }), field('notice', { label: 'Préavis', required: true }), field('id', { type: 'file', label: 'CIN' })]));
+    assert.equal((await summary()).due, 0);
+    /* L'intitulé et la pièce changent : à revoir. */
+    await staff('PUT', `/api/recruitment/jobs/${jobId}/form`, form([field('why', { label: 'Pourquoi ce poste, et pourquoi maintenant ?' }), field('notice', { label: 'Préavis', required: true }), field('id', { type: 'file', label: 'CIN, recto et verso' })]));
+    const [row] = await all<{ form: { fields: FormField[] } }>('select form from hr_jobs where id = $1', [jobId]);
+    assert.equal(row!.form.fields[0]!.addedAt, prev!.form.fields[0]!.addedAt, 'still the question it was');
+    assert.ok(row!.form.fields[0]!.changedAt);
+    assert.equal(row!.form.fields[1]!.changedAt, undefined);
+    const s = await summary();
+    assert.equal(s.due, 1);
+    assert.equal(Object.values(s.marks)[0]!.pending, 2);
+
+    await staff('POST', `/api/recruitment/jobs/${jobId}/follow-ups/send`);
+    const [letter] = await all<{ body: string }>(`select body from outbox where to_email = $1 and kind = 'follow_up' order by created_at desc limit 1`, [email]);
+    assert.match(letter!.body, /modifié 2 questions/);
+    const key = /\/follow-up\/([\w-]+)/.exec(letter!.body)![1]!;
+    const page = (await app.inject({ method: 'GET', url: `/api/public/follow-ups/${key}` })).json() as FollowUpPage;
+    assert.deepEqual(page.newIds, ['why', 'id']);
+    assert.deepEqual(page.changedIds, ['why', 'id']);
+    assert.equal(page.answers.why, 'Parce que.', 'the earlier answer, to confirm or change');
+
+    /* On change la première, on garde la pièce déjà envoyée. */
+    const res = await app.inject({ method: 'POST', url: `/api/public/follow-ups/${key}`, payload: { answers: { why: 'Parce que maintenant.' } } });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual(res.json(), { done: true });
+    const [a] = await all<{ answers: Record<string, any> }>('select answers from hr_applicants where job_id = $1', [jobId]);
+    assert.equal(a!.answers.why, 'Parce que maintenant.');
+    assert.equal(a!.answers.id.filename, 'cin.pdf');
+    assert.equal(a!.answers.notice, 'Un mois');
+    const done = await summary();
+    assert.equal(done.due, 0);
+    assert.ok(Object.values(done.marks)[0]!.completedAt);
   });
 });
 

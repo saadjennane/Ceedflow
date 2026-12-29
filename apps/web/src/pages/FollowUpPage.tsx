@@ -1,8 +1,9 @@
 /**
  * La page d'une relance, ouverte par le lien personnel de l'email.
  *
- * Seulement les questions ajoutées au formulaire depuis l'envoi de la réponse,
- * et restées vides. Ce qu'on y écrit s'ajoute à la réponse déjà envoyée — pas
+ * Seulement les questions ajoutées au formulaire depuis l'envoi de la réponse
+ * et restées vides, ou modifiées depuis — celles-là avec la réponse d'alors,
+ * à confirmer ou à changer. Ce qu'on y écrit s'ajoute à la réponse déjà envoyée — pas
  * de deuxième dossier, rien à ressaisir. Sans compte : le lien suffit.
  */
 import {
@@ -89,6 +90,9 @@ export function FollowUpPage() {
   const fresh = new Set(data.newIds);
   const shown = shownFieldIds(data.fields, merged);
   const asked = data.fields.filter((f) => fresh.has(f.id) && shown.has(f.id)).map((f) => localField(f, lang, data.baseLang));
+  /* Les questions modifiées parmi celles posées : on le dit, et la réponse d'alors est reprise. */
+  const changed = new Set((data.changedIds ?? []).filter((id) => asked.some((f) => f.id === id)));
+  const allChanged = changed.size === asked.length;
   const waiting = pendingConsents(data.fields, merged).filter((f) => fresh.has(f.id));
   const uploadUrl = data.files ? `/api/public/follow-ups/${token}/upload` : undefined;
 
@@ -114,11 +118,17 @@ export function FollowUpPage() {
     <Card lang={lang}>
       {head}
       <p className="public-intro">
-        {say(
-          `Bonjour${data.name ? ` ${data.name}` : ''}, nous avons ajouté ${asked.length > 1 ? 'des questions' : 'une question'} depuis votre réponse. Vos réponses s’ajoutent à celles que vous avez déjà envoyées.`,
-          `Hello${data.name ? ` ${data.name}` : ''}, we added ${asked.length > 1 ? 'questions' : 'a question'} since you answered. Your answers are added to what you already sent.`,
-          `مرحبًا${data.name ? ` ${data.name}` : ''}، أضفنا ${asked.length > 1 ? 'أسئلة' : 'سؤالًا'} منذ إجابتك. تُضاف إجاباتك إلى ما أرسلته سابقًا.`,
-        )}
+        {changed.size === 0
+          ? say(
+              `Bonjour${data.name ? ` ${data.name}` : ''}, nous avons ajouté ${asked.length > 1 ? 'des questions' : 'une question'} depuis votre réponse. Vos réponses s’ajoutent à celles que vous avez déjà envoyées.`,
+              `Hello${data.name ? ` ${data.name}` : ''}, we added ${asked.length > 1 ? 'questions' : 'a question'} since you answered. Your answers are added to what you already sent.`,
+              `مرحبًا${data.name ? ` ${data.name}` : ''}، أضفنا ${asked.length > 1 ? 'أسئلة' : 'سؤالًا'} منذ إجابتك. تُضاف إجاباتك إلى ما أرسلته سابقًا.`,
+            )
+          : say(
+              `Bonjour${data.name ? ` ${data.name}` : ''}, nous avons ${allChanged ? 'modifié' : 'ajouté ou modifié'} ${asked.length > 1 ? 'des questions' : 'une question'} depuis votre réponse. Votre réponse d’alors est reprise quand il y en a une : confirmez-la ou changez-la. Le reste de ce que vous avez envoyé ne change pas.`,
+              `Hello${data.name ? ` ${data.name}` : ''}, we ${allChanged ? 'changed' : 'added or changed'} ${asked.length > 1 ? 'questions' : 'a question'} since you answered. Your earlier answer is filled in where there is one: confirm it or change it. Nothing else you sent changes.`,
+              `مرحبًا${data.name ? ` ${data.name}` : ''}، ${allChanged ? 'عدّلنا' : 'أضفنا أو عدّلنا'} ${asked.length > 1 ? 'أسئلة' : 'سؤالًا'} منذ إجابتك. إجابتك السابقة معروضة إن وُجدت: أكّدها أو غيّرها. لا يتغير باقي ما أرسلته.`,
+            )}
       </p>
 
       {asked.map((f) => (
