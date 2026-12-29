@@ -307,7 +307,26 @@ describe('follow-ups on an application form', { skip: skipWithoutServer }, () =>
     assert.equal(row!.toEmail, `salma.${mark}@example.test`);
     const page = await fu.followUpPage(row!.token);
     assert.deepEqual(page.newIds, ['team']);
+
+    /* La startup le voit dans ce qu'elle a à faire, et sur sa candidature dans le parcours. */
+    /* Une édition en cours : un brouillon ne se montre pas à la startup. */
+    await repo.updateEdition(detail.id, { status: 'Live' });
+    await dir.linkRecords({ personId: person.id, orgId: org.id, access: 'admin' });
+    const { memberActions } = await import('../src/services/memberActions.js');
+    const { journeyFor } = await import('../src/services/journey.js');
+    const owed = (await memberActions(person.id)).actions.find((a) => a.kind === 'follow_up');
+    assert.ok(owed, 'the follow-up is among what is asked of the startup');
+    assert.equal(owed!.href, `/follow-up/${row!.token}`);
+    assert.equal(owed!.left, 1);
+    assert.equal(owed!.update, false, 'a new question: to fill in, not to update');
+    assert.equal(owed!.editionId, detail.id);
+    assert.deepEqual((await journeyFor(person.id, candidate.id))!.history.find((h) => h.kind === 'application')!.can, {
+      what: 'complete', href: `/follow-up/${row!.token}`, left: 1,
+    });
+
     assert.deepEqual(await fu.completeFollowUp(row!.token, { team: 4 }), { done: true });
+    assert.equal((await memberActions(person.id)).actions.some((a) => a.kind === 'follow_up'), false, 'answered: gone');
+    assert.equal((await journeyFor(person.id, candidate.id))!.history.find((h) => h.kind === 'application')!.can, undefined);
     const after = await repo.getCandidate(candidate.id);
     assert.deepEqual(after!.answers, { name: 'Atlas', team: 4 });
     const done = await inCenter(DEFAULT_CENTER, () => fu.followUpSummary('application', block.id));

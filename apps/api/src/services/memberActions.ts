@@ -27,11 +27,13 @@ import {
   meetingWith,
   requiredShown,
 } from '@ceed/shared';
+import { all } from '../db/client.js';
 import * as dir from '../db/directory.js';
 import * as repo from '../db/repo.js';
 import { programsFor } from '../routes/auth.js';
 import { agendaFor } from './agenda.js';
 import { deliverablesFor } from './deliverables.js';
+import { followUpsOwed } from './followUps.js';
 import { meetingsFor, prepsDueFor } from './oneToOne.js';
 import { reviewsFor } from './reviews.js';
 import { measuresDueFor } from './reporting.js';
@@ -55,15 +57,28 @@ export async function memberActions(recordId: string): Promise<MemberHomeData & 
 
   /* ---- Tasks CEED gave them, or their organisations ---- */
   const owners = [recordId, ...(await dir.orgIdsOf(recordId))];
-  for (const task of await listTasks({ ownerIds: owners, open: true })) {
+  const tasks = await listTasks({ ownerIds: owners, open: true });
+  /* Une tâche liée à une édition est rangée dans son programme : la page du programme la montre. */
+  const editionIds = [...new Set(tasks.map((t) => t.editionId).filter((id): id is string => Boolean(id)))];
+  const editions = new Map(
+    (editionIds.length
+      ? await all<{ id: string; name: string }>(
+          `select e.id, p.name || ' — ' || e.name as name from editions e join programs p on p.id = e.program_id where e.id = any($1::text[])`,
+          [editionIds],
+        )
+      : []
+    ).map((e) => [e.id, e.name]),
+  );
+  for (const task of tasks) {
+    const edition = task.editionId && editions.has(task.editionId) ? task.editionId : null;
     actions.push({
       id: `task:${task.id}`,
       kind: 'task',
       role: 'member',
       status: statusOf(task.dueOn, task.items.some((i) => i.done) || task.state === 'doing'),
       dueOn: task.dueOn,
-      programName: null,
-      editionId: null,
+      programName: edition ? editions.get(edition)! : null,
+      editionId: edition,
       href: '',
       label: task.title,
       left: task.items.length ? task.items.filter((i) => !i.done).length : undefined,
@@ -268,6 +283,24 @@ export async function candidacyActions(
       href: `/prepare/${meeting.id}`,
       label: meetingWith(meeting),
       orgName: candidate.orgName,
+    });
+  }
+
+  /* Les questions que CEED a relancées : candidature, préparation, indicateurs — par le lien reçu. */
+  const meetingIds = (await all<{ id: string }>('select id from one_to_one_meetings where candidate_id = $1', [candidate.id])).map((m) => m.id);
+  for (const owed of await followUpsOwed(candidate.id, meetingIds)) {
+    actions.push({
+      id: `follow_up:${owed.href}`,
+      kind: 'follow_up',
+      role: 'startup',
+      status: 'pending',
+      dueOn: null,
+      ...where,
+      href: owed.href,
+      label: owed.title,
+      orgName: candidate.orgName,
+      left: owed.pending,
+      update: owed.update,
     });
   }
 

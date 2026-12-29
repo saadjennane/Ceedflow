@@ -420,6 +420,62 @@ function markOf(fields: FormField[], target: Target, sent: Sent | undefined, ans
   };
 }
 
+/** Une relance que la startup a reçue et pas encore complétée. */
+export interface FollowUpOwed {
+  kind: 'application' | 'prep' | 'kpi';
+  /** Le formulaire : la candidature, la préparation d'une séance, les indicateurs d'un moment. */
+  title: string;
+  /** Les questions encore à remplir. */
+  pending: number;
+  /** Toutes déjà répondues une fois : à mettre à jour plutôt qu'à remplir. */
+  update: boolean;
+  /** Le lien reçu par email. */
+  href: string;
+  sentAt: string;
+}
+
+/**
+ * Les relances encore ouvertes d'une candidature — sa candidature, les
+ * préparations de ses séances, ses indicateurs : la dernière de chaque
+ * réponse, tant qu'elle a des questions à remplir. Une question ajoutée après
+ * la relance n'y est pas : le lien reçu ne l'ouvrirait pas, l'équipe relancera.
+ */
+export async function followUpsOwed(candidateId: string, meetingIds: string[]): Promise<FollowUpOwed[]> {
+  const rows = await all<{ kind: FollowUpOwed['kind']; scopeId: string; targetId: string; token: string; sentAt: string }>(
+    `select distinct on (kind, scope_id, target_id) kind, scope_id as "scopeId", target_id as "targetId", token, sent_at::text as "sentAt"
+       from follow_ups
+      where (kind in ('application', 'prep') and target_id = any($1::text[]))
+         or (kind = 'kpi' and target_id like '%:' || $2)
+      order by kind, scope_id, target_id, sent_at desc`,
+    [[candidateId, ...meetingIds], candidateId],
+  );
+  const out: FollowUpOwed[] = [];
+  for (const r of rows) {
+    let form: Awaited<ReturnType<Adapter['form']>>;
+    try {
+      form = await ADAPTERS[r.kind].form(r.scopeId);
+    } catch {
+      continue; /* Le formulaire n'existe plus : rien à demander. */
+    }
+    const target = form.targets.find((t) => t.id === r.targetId);
+    if (!target) continue;
+    const { answered, asked } = await stateOf(r.kind, r.scopeId, r.targetId);
+    const mark = markOf(form.fields, target, { targetId: r.targetId, sentAt: r.sentAt, completedAt: null }, answered.get(r.targetId), asked.get(r.targetId));
+    if (!mark?.pending || !mark.sentAt) continue;
+    const pending = followUpFieldIds(form.fields, target.answers, target.submittedAt, answered.get(r.targetId), asked.get(r.targetId));
+    const changed = new Set(changedFieldIdsSince(form.fields, target.answers, target.submittedAt, answered.get(r.targetId), asked.get(r.targetId)));
+    out.push({
+      kind: r.kind,
+      title: form.title,
+      pending: mark.pending,
+      update: pending.every((id) => changed.has(id)),
+      href: `/follow-up/${r.token}`,
+      sentAt: r.sentAt,
+    });
+  }
+  return out;
+}
+
 export async function followUpSummary(kind: FollowUpKind, scopeId: string): Promise<FollowUpSummary> {
   const form = await ADAPTERS[kind].form(scopeId);
   const sent = await lastSent(kind, scopeId);

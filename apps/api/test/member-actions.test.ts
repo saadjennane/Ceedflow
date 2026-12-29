@@ -152,4 +152,16 @@ describe('a member’s Home', { skip: skipWithoutServer }, () => {
     home = await memberActions(founder.id);
     assert.equal(home.actions.some((a) => a.id === `task:${task!.id}`), false);
   });
+
+  it('files a task given for a programme under that programme', async () => {
+    const { org, founder, candidate } = await setUp();
+    const [task] = await createTasks(
+      { title: 'Chiffrer le coût d’acquisition', detail: '', dueOn: '2030-01-15', ownerIds: [(await teammate()).id], delegateId: org.id, recordId: null, editionId: candidate.editionId, blockId: null, candidateId: candidate.id },
+      null,
+    );
+    const line = (await memberActions(founder.id)).actions.find((a) => a.id === `task:${task!.id}`);
+    assert.ok(line);
+    assert.equal(line!.editionId, candidate.editionId, 'its programme’s page shows it');
+    assert.match(line!.programName ?? '', /^Grow .* — 2026$/);
+  });
 });

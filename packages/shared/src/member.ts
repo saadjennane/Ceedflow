@@ -11,7 +11,7 @@ export type ActionRole = 'startup' | 'jury' | 'mentor' | 'member';
 export interface MemberAction {
   /** Stable across reloads: the kind and the object it is about. */
   id: string;
-  kind: 'task' | 'deliverable' | 'profile' | 'review' | 'report' | 'answer_committee' | 'answer_meeting' | 'prepare' | 'kpi';
+  kind: 'task' | 'deliverable' | 'profile' | 'review' | 'report' | 'answer_committee' | 'answer_meeting' | 'prepare' | 'kpi' | 'follow_up';
   role: ActionRole;
   status: ActionStatus;
   dueOn: string | null;
@@ -28,6 +28,8 @@ export interface MemberAction {
   of?: number;
   /** A deliverable item sent back to be done again. */
   back?: boolean;
+  /** Questions relancées : toutes déjà répondues une fois, à mettre à jour plutôt qu'à remplir. */
+  update?: boolean;
   /** For an answer: whether to pick a time or to confirm one. */
   answer?: 'book' | 'confirm';
   /** A task, whole, so the Home can tick it and its lines where it stands. */

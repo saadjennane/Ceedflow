@@ -12,12 +12,13 @@
  * Only what the startup has a right to see: a selection counts once it has
  * been announced, and a jury's verdict, which stays CEED's, never appears.
  */
-import { itemComplete, meetingWith, orderedBlocks, prepForm, requiredShown, type DeliverableItem, shownFieldIds, type Candidate, type FormField, type OneToOneConfig, type TrackWithPhases } from '@ceed/shared';
+import { blockStatus, itemComplete, meetingWith, orderedBlocks, prepForm, prepLocked, requiredShown, type DeliverableItem, shownFieldIds, type Candidate, type FormField, type OneToOneConfig, type TrackWithPhases } from '@ceed/shared';
 import { all } from '../db/client.js';
 import * as dir from '../db/directory.js';
 import * as repo from '../db/repo.js';
 import { intakeFor, passSetOf } from './selection.js';
 import { editionSetup } from './reporting.js';
+import { followUpsOwed } from './followUps.js';
 
 export interface JourneyPhase {
   id: string;
@@ -34,6 +35,11 @@ export interface JourneyEvent {
   phase: string | null;
   /** Où relire ce qui a été fait : la préparation, la séance, les indicateurs. Absent quand le contenu est sur la page même. */
   href?: string;
+  /**
+   * Ce qu'on peut encore y faire, et où : compléter (il manque quelque chose),
+   * modifier (tant que la brique l'accepte), mettre à jour (CEED a relancé des questions).
+   */
+  can?: { what: 'complete' | 'edit' | 'update'; href: string; left?: number };
 }
 
 export interface Journey {
@@ -106,6 +112,14 @@ export async function journeyOf(candidate: Candidate, opts: { groupDeliverables?
     track.phases.find((p) => p.blocks.some((b) => b.id === blockId))?.name ?? null;
   const history: JourneyEvent[] = [];
 
+  /* Les relances encore ouvertes : candidature, préparations, indicateurs. */
+  const meetingIds = (await all<{ id: string }>('select id from one_to_one_meetings where candidate_id = $1', [candidate.id])).map((m) => m.id);
+  const owed = await followUpsOwed(candidate.id, meetingIds);
+  const relance = (kind: 'application' | 'prep' | 'kpi', title?: string): JourneyEvent['can'] => {
+    const o = owed.find((x) => x.kind === kind && (!title || x.title === title));
+    return o ? { what: o.update ? 'update' : 'complete', href: o.href, left: o.pending } : undefined;
+  };
+
   /* La candidature. */
   if (candidate.submittedAt) {
     const origin = blocks.find((b) => b.id === candidate.originBlockId);
@@ -114,6 +128,7 @@ export async function journeyOf(candidate: Candidate, opts: { groupDeliverables?
       kind: 'application',
       label: `Candidature déposée${origin ? ` — ${origin.name}` : ''}`,
       phase: phaseOf(origin?.id ?? null),
+      can: relance('application', origin?.name),
     });
   }
 
@@ -145,6 +160,15 @@ export async function journeyOf(candidate: Candidate, opts: { groupDeliverables?
           const sent = counted.filter((i) => itemComplete(i, valueOf(i.id))).length;
           const accepted = returns.filter((r) => r.state === 'accepted').length;
           const back = returns.filter((r) => r.state === 'rejected').length;
+          /* Ouverte : on complète ce qui manque, on remplace ce que CEED n'a pas encore validé. Fermée : une pièce refusée se renvoie toujours. */
+          const live = blockStatus(block) === 'live';
+          const missing = counted.length - sent;
+          const can: JourneyEvent['can'] =
+            (live && missing > 0) || back
+              ? { what: 'complete', href, left: missing + back }
+              : live && returns.some((r) => r.state !== 'accepted')
+                ? { what: 'edit', href }
+                : undefined;
           history.push({
             at: dates.sort().pop()!,
             kind: 'deliverable',
@@ -155,6 +179,7 @@ export async function journeyOf(candidate: Candidate, opts: { groupDeliverables?
             ].filter(Boolean).join(' · '),
             phase: phaseOf(block.id),
             href,
+            can,
           });
         }
         continue;
@@ -185,10 +210,10 @@ export async function journeyOf(candidate: Candidate, opts: { groupDeliverables?
 
   /* Les One to One tenus, et les préparations envoyées. */
   const meetings = await all<{
-    id: string; token: string; blockId: string; heldOn: string | null; status: string; personName: string; withNames: string; prepSubmittedAt: string | null;
+    id: string; token: string; blockId: string; heldOn: string | null; startTime: string | null; status: string; personName: string; withNames: string; prepSubmittedAt: string | null;
     past: boolean;
   }>(
-    `select m.id, m.token, m.block_id as "blockId", m.held_on::text as "heldOn", m.status, coalesce(p.name, '') as "personName",
+    `select m.id, m.token, m.block_id as "blockId", m.held_on::text as "heldOn", m.start_time as "startTime", m.status, coalesce(p.name, '') as "personName",
             (m.held_on is not null and m.held_on < current_date) as past,
             coalesce((select string_agg(w.name, ' & ' order by w.name) from records w
                        where w.id in (select jsonb_array_elements_text(m.with_ids))), '') as "withNames",
@@ -208,7 +233,12 @@ export async function journeyOf(candidate: Candidate, opts: { groupDeliverables?
       history.push({ at: m.heldOn, kind: 'one_to_one', label: `One to One${who ? ` avec ${who}` : ''}`, phase: phaseOf(m.blockId), href });
     }
     if (m.prepSubmittedAt && prep) {
-      history.push({ at: m.prepSubmittedAt, kind: 'preparation', label: `Préparation envoyée${who ? ` — ${who}` : ''}`, phase: phaseOf(m.blockId), href });
+      const config = block!.config as OneToOneConfig;
+      const open = !prepLocked({ heldOn: m.heldOn, startTime: m.startTime, status: m.status as 'planned' }, config.prep);
+      history.push({
+        at: m.prepSubmittedAt, kind: 'preparation', label: `Préparation envoyée${who ? ` — ${who}` : ''}`, phase: phaseOf(m.blockId), href,
+        can: open ? { what: 'edit', href } : undefined,
+      });
     }
   }
 
@@ -221,9 +251,13 @@ export async function journeyOf(candidate: Candidate, opts: { groupDeliverables?
   );
   for (const k of measures) {
     const moment = setup.moments.find((m) => m.id === k.momentId);
+    const href = `/kpi/${k.momentId}/${candidate.id}`;
+    /* Modifiable jusqu'à la date limite du moment ; sans date, tant que le moment existe. */
+    const open = moment && (!moment.closesOn || moment.closesOn >= new Date().toISOString().slice(0, 10));
     history.push({
       at: k.submittedAt, kind: 'kpi', label: `Indicateurs envoyés${moment ? ` — ${moment.name}` : ''}`, phase: null,
-      href: `/kpi/${k.momentId}/${candidate.id}`,
+      href,
+      can: open ? { what: 'edit', href } : undefined,
     });
   }
 

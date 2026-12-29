@@ -86,6 +86,20 @@ describe('a startup’s journey through a programme', { skip: skipWithoutServer 
     const forTeam = (await journeyOf(c))!.history.filter((h) => h.kind === 'deliverable');
     assert.equal(forTeam.length, 2, 'the team keeps each piece');
 
+    // Ce qu'on peut encore y faire : remplacer tant que CEED n'a pas validé, compléter ce qui manque, renvoyer un refus.
+    assert.deepEqual(lists[0]!.can, { what: 'edit', href: lists[0]!.href }, 'all sent, nothing validated: still replaceable');
+    await repo.updateBlock(docs.id, { config: { items: [piece('deck'), piece('rib'), piece('rc')] } });
+    j = (await journeyFor(founder.id, c.id))!;
+    assert.deepEqual(j.history.find((h) => h.kind === 'deliverable')!.can, { what: 'complete', href: lists[0]!.href, left: 1 }, 'one piece missing');
+    await repo.saveReturn(docs.id, c.id, 'rc', 'RC');
+    for (const id of ['deck', 'rib', 'rc']) await repo.reviewReturn(docs.id, c.id, id, 'accepted', '');
+    j = (await journeyFor(founder.id, c.id))!;
+    assert.equal(j.history.find((h) => h.kind === 'deliverable')!.can, undefined, 'all validated: only to read');
+    await repo.updateBlock(docs.id, { config: { visibility: 'closed' } });
+    await repo.reviewReturn(docs.id, c.id, 'rib', 'rejected', 'Illisible');
+    j = (await journeyFor(founder.id, c.id))!;
+    assert.equal(j.history.find((h) => h.kind === 'deliverable')!.can?.what, 'complete', 'closed, but a refused piece is sent again');
+
     // L'annuaire le dit sans ouvrir la fiche : la séance du mentor, le programme de la startup.
     const rows = await directoryRows();
     assert.equal(rows.people.get(mentor.id)?.sessions, 1);

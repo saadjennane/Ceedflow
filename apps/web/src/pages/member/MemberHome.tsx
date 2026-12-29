@@ -156,6 +156,8 @@ export function MemberHome({
         return `${t('act.prepare')} ${a.label}`;
       case 'kpi':
         return `${t('act.kpi')} — ${a.label}`;
+      case 'follow_up':
+        return `${a.update ? t('act.followUpUpdate') : t('act.followUp')} — ${a.label}`;
       case 'answer_meeting':
         if (!a.label) return t('act.bookMeetingAny');
         return `${a.answer === 'book' ? t('act.bookMeeting') : t('act.confirmMeeting')} ${a.label}`;
@@ -176,6 +178,8 @@ export function MemberHome({
                 ? t('cta.prepare')
                 : a.kind === 'kpi'
                   ? t('cta.kpi')
+                  : a.kind === 'follow_up'
+                    ? t('cta.followUp')
                   : a.answer === 'book'
                     ? t('cta.book')
                     : t('cta.confirm');
@@ -201,6 +205,7 @@ export function MemberHome({
       detail: [
         a.programName,
         a.kind === 'profile' && a.left ? `${a.left} ${t('act.missing')}` : null,
+        a.kind === 'follow_up' && a.left ? (fr ? `${a.left} question${a.left > 1 ? 's' : ''}` : `${a.left} question${a.left > 1 ? 's' : ''}`) : null,
         a.kind !== 'profile' && a.of ? `${a.left} ${t('act.left')} ${a.of}` : null,
       ].filter(Boolean).join(' · '),
       cta: ctaOf(a),

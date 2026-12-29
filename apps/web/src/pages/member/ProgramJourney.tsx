@@ -15,6 +15,7 @@ import { formatDate } from '../../lib/format';
 import { useLang } from '../../lib/lang';
 import { useAsync } from '../../lib/useAsync';
 import { Icon } from '../../ui/Icon';
+import { Drawer } from '../../ui/Overlays';
 import { MemberHome, listsOf, type CandidacyState } from './MemberHome';
 import { OwedItems, type Owed } from './OwedItems';
 import { Answer } from './ReviewPage';
@@ -25,9 +26,20 @@ export interface Journey {
   status: string;
   startsOn: string | null;
   endsOn: string | null;
-  history: { at: string; kind: string; label: string; phase: string | null; href?: string }[];
+  history: {
+    at: string; kind: string; label: string; phase: string | null; href?: string;
+    /** Ce qu'on peut encore y faire : compléter, modifier, mettre à jour. */
+    can?: { what: 'complete' | 'edit' | 'update'; href: string; left?: number };
+  }[];
   /** Sa candidature, question par question. */
   application: { label: string; value: unknown; type: string }[];
+}
+
+/** Le bouton d'un envoi qu'on peut encore changer. */
+function canLabel(can: { what: 'complete' | 'edit' | 'update'; left?: number }, fr: boolean): string {
+  if (can.what === 'edit') return fr ? 'Modifier' : 'Edit';
+  const n = can.left ? ` (${can.left})` : '';
+  return can.what === 'update' ? (fr ? `Mettre à jour${n}` : `Update${n}`) : fr ? `Compléter${n}` : `Complete${n}`;
 }
 
 const KIND_ICON: Record<string, string> = {
@@ -68,6 +80,7 @@ export function ProgramJourney({
     async () => (state && !readOnly ? api.get<Journey>(`/api/me/journey/${state.candidateId}`) : null),
     `journey:${state?.candidateId ?? ''}`,
   );
+  /* La candidature se relit dans un panneau, comme une liste de pièces. */
   const [reading, setReading] = useState(false);
   /* Une liste de pièces s'ouvre seule, depuis sa ligne : la page du programme
      reste une liste de ce qui est à faire et de ce qui est fait. */
@@ -135,11 +148,10 @@ export function ProgramJourney({
         )}
       </section>
 
+      {/* Une liste de pièces s'ouvre dans un panneau, par-dessus la page du programme :
+          on y relit ce qui a été envoyé, on complète, on remplace. */}
       {openList && (
-        <section className="stack" style={{ gap: 10 }}>
-          <button type="button" className="linkish row" style={{ gap: 6, alignSelf: 'flex-start' }} onClick={closeList}>
-            <Icon name="chevronLeft" size={13} /> {fr ? 'Retour au programme' : 'Back to the programme'}
-          </button>
+        <Drawer title={openList.block.name} subtitle={p.programName} onClose={closeList} wide guard={false}>
           <OwedItems
             candidateId={state.candidateId}
             orgName={state.orgName}
@@ -148,11 +160,35 @@ export function ProgramJourney({
             onSaved={(owed) => onOwed(state.candidateId, owed)}
             readOnly={readOnly}
           />
-        </section>
+        </Drawer>
+      )}
+      {reading && j && (
+        <Drawer
+          title={fr ? 'Votre candidature' : 'Your application'}
+          subtitle={p.programName}
+          onClose={() => setReading(false)}
+          wide
+          guard={false}
+          footer={(() => {
+            const can = j.history.find((e) => e.kind === 'application')?.can;
+            return can && !readOnly ? (
+              <button className="btn primary" onClick={() => onGo(can.href)}>{canLabel(can, fr)}</button>
+            ) : undefined;
+          })()}
+        >
+          <div className="stack" style={{ gap: 14 }}>
+            {j.application.map((a) => (
+              <div key={a.label}>
+                <div className="eyebrow">{a.label}</div>
+                <Answer value={a.value} type={a.type} />
+              </div>
+            ))}
+          </div>
+        </Drawer>
       )}
 
       {/* Ce qui est attendu, et ce qui vient — les mêmes lignes que la Home. */}
-      {!openList && mine && (
+      {mine && (
         <MemberHome
           home={mine}
           programs={[]}
@@ -167,7 +203,7 @@ export function ProgramJourney({
       )}
 
       {/* L'historique : ce qui s'est passé, du plus récent au plus ancien. */}
-      {!openList && j && (
+      {j && (
         <section className="stack" style={{ gap: 10 }} aria-labelledby="pj-history">
           <div className="mh-head">
             <h2 id="pj-history">{fr ? 'Historique' : 'History'}</h2>
@@ -181,51 +217,33 @@ export function ProgramJourney({
           )}
           <ol className="timeline">
             {j.history.map((e, i) => {
-              /* Chaque ligne mène à ce qui a été fait : la candidature se déplie,
-                 le reste a sa page — la liste des pièces comprise. */
-              const open =
+              /* Chaque envoi se relit : la candidature et les listes de pièces dans un panneau,
+                 le reste sur sa page. Et tant que la brique l'accepte, on y complète ou on y modifie. */
+              const see =
                 e.kind === 'application' && j.application.length
-                  ? { onClick: () => setReading((v) => !v) }
+                  ? () => setReading(true)
                   : e.href
-                    ? { onClick: () => onGo(e.href!) }
+                    ? () => onGo(e.href!)
                     : null;
-              const body = (
-                <>
-                  <strong style={{ fontSize: 13 }}>{e.label}</strong>
-                  <span className="faint" style={{ display: 'block', fontSize: 12 }}>
-                    {[longDate(e.at.slice(0, 10)), e.phase].filter(Boolean).join(' · ')}
-                  </span>
-                </>
-              );
-              const more = e.href || open;
               return (
                 <li key={i} className="timeline-item">
                   <span className="timeline-dot">
                     <Icon name={KIND_ICON[e.kind] ?? 'check'} size={12} />
                   </span>
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    {open ? (
-                      <button type="button" className="linkish" style={{ display: 'block', textAlign: 'left' }} onClick={open.onClick}>{body}</button>
-                    ) : (
-                      body
+                    <strong style={{ fontSize: 13 }}>{e.label}</strong>
+                    <span className="faint" style={{ display: 'block', fontSize: 12 }}>
+                      {[longDate(e.at.slice(0, 10)), e.phase].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                  <span className="row" style={{ gap: 6, flexShrink: 0 }}>
+                    {e.can && !readOnly && (
+                      <button className="btn sm primary" onClick={() => onGo(e.can!.href)}>{canLabel(e.can, fr)}</button>
                     )}
-                    {e.kind === 'application' && reading && (
-                      <div className="stack card-pad" style={{ gap: 10, marginTop: 8, border: '1px solid var(--line)', borderRadius: 'var(--r-lg)' }}>
-                        {j.application.map((a) => (
-                          <div key={a.label}>
-                            <div className="eyebrow">{a.label}</div>
-                            <Answer value={a.value} type={a.type} />
-                          </div>
-                        ))}
-                      </div>
+                    {see && (
+                      <button className="btn sm" onClick={see}>{fr ? 'Voir' : 'View'}</button>
                     )}
                   </span>
-                  {more && (
-                    <Icon
-                      name={e.kind === 'application' && reading ? 'chevronUp' : 'chevronRight'}
-                      size={13}
-                    />
-                  )}
                 </li>
               );
             })}
