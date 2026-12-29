@@ -100,7 +100,10 @@ function FollowUpDialog({
   const s = summary!;
   const [who, setWho] = useState<FollowUpWho>(s.due ? 'pending' : 'all');
   const [ids, setIds] = useState<Set<string>>(new Set());
-  const [questions, setQuestions] = useState<Set<string>>(new Set(s.suggested));
+  /* Quelles questions : les nouvelles ou modifiées de chacun, tout le formulaire, ou celles qu'on coche. */
+  const [which, setWhich] = useState<'new' | 'all' | 'some'>('new');
+  const [picked, setPicked] = useState<Set<string>>(new Set(s.suggested));
+  const questions = which === 'all' ? new Set(s.questions.map((x) => x.id)) : which === 'some' ? picked : new Set<string>();
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -112,7 +115,7 @@ function FollowUpDialog({
   };
   /* Qui recevra un email : une adresse, et quelque chose à demander. */
   const chosen = s.people.filter((p) => (who === 'pending' ? p.pending > 0 : who === 'all' ? true : ids.has(p.id)));
-  const asks = (p: FollowUpPerson) => p.pending > 0 || (who !== 'pending' && questions.size > 0);
+  const asks = (p: FollowUpPerson) => p.pending > 0 || questions.size > 0;
   const count = chosen.filter((p) => p.reachable && asks(p)).length;
   const noMail = chosen.filter((p) => !p.reachable && asks(p)).length;
   const shown = q.trim() ? s.people.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) : s.people;
@@ -193,23 +196,31 @@ function FollowUpDialog({
           )}
         </div>
 
-        {who !== 'pending' && (
-          <div className="stack" style={{ gap: 6 }}>
-            <div className="eyebrow">Questions</div>
-            <div className="faint" style={{ fontSize: 12.5 }}>Ticked ones are asked again, with their earlier answer filled in.</div>
-            <div className="stack" style={{ gap: 2, maxHeight: 240, overflowY: 'auto' }}>
+        <div className="stack" style={{ gap: 6 }}>
+          <div className="eyebrow">Questions</div>
+          <label className="check">
+            <input type="radio" name="fu-which" checked={which === 'new'} onChange={() => setWhich('new')} /> New questions
+          </label>
+          <label className="check">
+            <input type="radio" name="fu-which" checked={which === 'all'} onChange={() => setWhich('all')} /> All questions ({s.questions.length})
+          </label>
+          <label className="check">
+            <input type="radio" name="fu-which" checked={which === 'some'} onChange={() => setWhich('some')} /> Select questions
+          </label>
+          {which === 'some' && (
+            <div className="stack" style={{ gap: 2, marginLeft: 24, maxHeight: 240, overflowY: 'auto' }}>
               {s.questions.map((x) => (
                 <label className="check" key={x.id}>
-                  <input type="checkbox" checked={questions.has(x.id)} onChange={() => setQuestions((y) => toggle(y, x.id))} />
+                  <input type="checkbox" checked={picked.has(x.id)} onChange={() => setPicked((y) => toggle(y, x.id))} />
                   {x.label}
                 </label>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         <div className="faint" style={{ fontSize: 12.5 }}>
-          Each gets a personal link to these questions only.{noMail > 0 && ` ${noMail} without email left out.`}
+          Each gets a link to their questions only, earlier answers filled in.{noMail > 0 && ` ${noMail} without email left out.`}
         </div>
       </div>
     </Modal>

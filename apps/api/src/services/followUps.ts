@@ -470,8 +470,8 @@ export async function sendFollowUps(
   const { answered, asked } = await stateOf(kind, scopeId);
   const who = choice.who ?? 'pending';
   const picked = new Set(choice.ids ?? []);
-  /* Les questions reposées : seulement celles du formulaire, et pas pour « ceux qui ont à compléter ». */
-  const again = who === 'pending' ? [] : form.fields.filter((f) => (choice.questions ?? []).includes(f.id)).map((f) => f.id);
+  /* Les questions reposées : seulement celles du formulaire. */
+  const again = form.fields.filter((f) => (choice.questions ?? []).includes(f.id)).map((f) => f.id);
   let sent = 0;
   let skipped = 0;
   let nothing = 0;
