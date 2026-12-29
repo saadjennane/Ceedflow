@@ -151,7 +151,7 @@ describe('follow-ups', { skip: skipWithoutServer }, () => {
   it('writes to them with a personal link, and says so on their answer', async () => {
     const res = await staff('POST', `/api/recruitment/jobs/${jobId}/follow-ups/send`);
     assert.equal(res.statusCode, 200, res.body);
-    assert.deepEqual(res.json(), { sent: 1, skipped: 0 });
+    assert.deepEqual(res.json(), { sent: 1, skipped: 0, nothing: 0 });
     const [letter] = await all<{ body: string; kind: string }>(`select body, kind from outbox where to_email = $1 and kind = 'follow_up'`, [email]);
     assert.ok(letter, 'a letter in the outbox');
     link = /\/follow-up\/([\w-]+)/.exec(letter!.body)?.[1] ?? '';
@@ -220,7 +220,7 @@ describe('follow-ups', { skip: skipWithoutServer }, () => {
 
     await staff('POST', `/api/recruitment/jobs/${jobId}/follow-ups/send`);
     const [letter] = await all<{ body: string }>(`select body from outbox where to_email = $1 and kind = 'follow_up' order by created_at desc limit 1`, [email]);
-    assert.match(letter!.body, /modifié 2 questions/);
+    assert.match(letter!.body, /2 questions à mettre à jour/);
     const key = /\/follow-up\/([\w-]+)/.exec(letter!.body)![1]!;
     const page = (await app.inject({ method: 'GET', url: `/api/public/follow-ups/${key}` })).json() as FollowUpPage;
     assert.deepEqual(page.newIds, ['why', 'id']);
@@ -238,6 +238,38 @@ describe('follow-ups', { skip: skipWithoutServer }, () => {
     const done = await summary();
     assert.equal(done.due, 0);
     assert.ok(Object.values(done.marks)[0]!.completedAt);
+  });
+
+  it('follows up everyone, or chosen names, on a question ticked by hand — a change nothing dated', async () => {
+    const before = await summary();
+    assert.equal(before.due, 0, 'nothing pending: the button is still there');
+    assert.equal(before.people.length, 1);
+    assert.ok(before.questions.some((x) => x.id === 'notice'));
+
+    /* Choisis, mais personne de coché : rien ne part. */
+    const none = await staff('POST', `/api/recruitment/jobs/${jobId}/follow-ups/send`, { who: 'some', ids: [], questions: ['notice'] });
+    assert.deepEqual(none.json(), { sent: 0, skipped: 0, nothing: 0 });
+    /* Tout le monde, sans question cochée : rien à demander. */
+    const empty = await staff('POST', `/api/recruitment/jobs/${jobId}/follow-ups/send`, { who: 'all' });
+    assert.deepEqual(empty.json(), { sent: 0, skipped: 0, nothing: 1 });
+
+    const res = await staff('POST', `/api/recruitment/jobs/${jobId}/follow-ups/send`, { who: 'some', ids: [before.people[0]!.id], questions: ['notice', 'ghost'] });
+    assert.deepEqual(res.json(), { sent: 1, skipped: 0, nothing: 0 });
+    const s = await summary();
+    assert.equal(s.due, 1);
+    assert.equal(Object.values(s.marks)[0]!.pending, 1);
+
+    const [letter] = await all<{ body: string }>(`select body from outbox where to_email = $1 and kind = 'follow_up' order by created_at desc limit 1`, [email]);
+    assert.match(letter!.body, /1 question à mettre à jour/);
+    const key = /\/follow-up\/([\w-]+)/.exec(letter!.body)![1]!;
+    const page = (await app.inject({ method: 'GET', url: `/api/public/follow-ups/${key}` })).json() as FollowUpPage;
+    assert.deepEqual(page.newIds, ['notice']);
+    assert.equal(page.answers.notice, 'Un mois');
+    const ok = await app.inject({ method: 'POST', url: `/api/public/follow-ups/${key}`, payload: { answers: { notice: 'Deux mois' } } });
+    assert.deepEqual(ok.json(), { done: true });
+    const after = await summary();
+    assert.equal(after.due, 0);
+    assert.ok(Object.values(after.marks)[0]!.completedAt);
   });
 });
 
@@ -269,7 +301,7 @@ describe('follow-ups on an application form', { skip: skipWithoutServer }, () =>
       const s = await fu.followUpSummary('application', block.id);
       assert.equal(s.due, 1);
       assert.equal(s.marks[candidate.id]!.pending, 1);
-      assert.deepEqual(await fu.sendFollowUps('application', block.id, 'Kenza'), { sent: 1, skipped: 0 });
+      assert.deepEqual(await fu.sendFollowUps('application', block.id, 'Kenza'), { sent: 1, skipped: 0, nothing: 0 });
     });
     const [row] = await all<{ token: string; toEmail: string }>(`select token, to_email as "toEmail" from follow_ups where target_id = $1`, [candidate.id]);
     assert.equal(row!.toEmail, `salma.${mark}@example.test`);

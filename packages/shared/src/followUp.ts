@@ -3,6 +3,7 @@
  * qu'on y a répondu (voir `followUpFieldIds`), et le lien qui demande de les
  * compléter.
  */
+import { z } from 'zod';
 import type { FormField } from './blocks.js';
 import type { FormLang } from './formLang.js';
 
@@ -20,6 +21,16 @@ export interface FollowUpMark {
   completedAt: string | null;
 }
 
+/** Une personne qui a répondu : de quoi la choisir dans la liste. */
+export interface FollowUpPerson {
+  id: string;
+  name: string;
+  /** Une adresse où lui écrire. */
+  reachable: boolean;
+  /** Ses questions nouvelles ou modifiées encore à remplir. */
+  pending: number;
+}
+
 export interface FollowUpSummary {
   /** Par réponse : seulement celles qui ont quelque chose à dire. */
   marks: Record<string, FollowUpMark>;
@@ -27,7 +38,27 @@ export interface FollowUpSummary {
   due: number;
   /** Parmi elles, combien ont une adresse où écrire. */
   reachable: number;
+  /** Tous ceux qui ont répondu — on peut relancer qui on veut. */
+  people: FollowUpPerson[];
+  /** Les questions du formulaire, qu'on peut reposer. */
+  questions: { id: string; label: string }[];
+  /** Celles qui sont nouvelles ou modifiées pour au moins une personne : cochées d'office. */
+  suggested: string[];
 }
+
+/**
+ * Qui relancer : ceux qui ont quelque chose à compléter, tout le monde, ou des
+ * noms choisis. Avec `questions`, on repose ces questions-là en plus — pour une
+ * modification que rien n'a datée, faite avant que la relance existe.
+ */
+export const FOLLOW_UP_WHO = ['pending', 'all', 'some'] as const;
+export type FollowUpWho = (typeof FOLLOW_UP_WHO)[number];
+export const followUpSendSchema = z.object({
+  who: z.enum(FOLLOW_UP_WHO).default('pending'),
+  ids: z.array(z.string()).default([]),
+  questions: z.array(z.string()).default([]),
+});
+export type FollowUpSend = z.infer<typeof followUpSendSchema>;
 
 /** La page du lien. */
 export interface FollowUpPage {
@@ -50,10 +81,9 @@ export interface FollowUpPage {
   baseLang: FormLang;
 }
 
-/** « To complete (2) », « Followed up 12 Jan · not completed yet », « … · completed 14 Jan ». */
+/** « 2 to update », « Sent 12 Jan · waiting », « Updated 14 Jan ». */
 export function followUpLabel(mark: FollowUpMark, day: (iso: string) => string): string {
-  if (!mark.sentAt) return `To complete (${mark.pending})`;
-  const sent = `Followed up ${day(mark.sentAt)}`;
-  if (mark.pending) return `${sent} · not completed yet`;
-  return mark.completedAt ? `${sent} · completed ${day(mark.completedAt)}` : `${sent} · completed`;
+  if (!mark.sentAt) return `${mark.pending} to update`;
+  if (mark.pending) return `Sent ${day(mark.sentAt)} · waiting`;
+  return mark.completedAt ? `Updated ${day(mark.completedAt)}` : 'Updated';
 }

@@ -1,16 +1,18 @@
 /**
  * Les relances, côté équipe : le bouton « Follow up (N) » au-dessus d'une
- * liste de réponses, et l'indicateur posé sur chaque réponse.
+ * liste de réponses, sa fenêtre (qui relancer, quelles questions), et
+ * l'indicateur posé sur chaque réponse.
  *
  * Une question ajoutée à un formulaire, ou modifiée, après qu'on y a répondu : la réponse a
  * quelque chose à compléter. Le serveur le calcule (voir `followUpFieldIds`) ;
  * ici on l'affiche, et on relance d'un clic.
  */
-import { followUpLabel, type FollowUpMark, type FollowUpSummary } from '@ceed/shared';
+import { followUpLabel, type FollowUpMark, type FollowUpPerson, type FollowUpSummary, type FollowUpWho } from '@ceed/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { formatDate } from '../lib/format';
-import { ConfirmDialog, useToast } from './Overlays';
+import { Modal, useToast } from './Overlays';
+import { SearchBox } from './SearchBox';
 
 /**
  * L'état des réponses d'un formulaire — ou de plusieurs, mis ensemble (les
@@ -21,7 +23,7 @@ export function useFollowUps(urls: string | readonly string[] | null) {
   const list = urls === null ? [] : typeof urls === 'string' ? [urls] : [...urls];
   const key = list.join('|');
   const [summary, setSummary] = useState<FollowUpSummary | null>(null);
-  /* Formulaire par formulaire, pour un bouton chacun (les moments des KPI). */
+  /* Formulaire par formulaire, pour un bouton chacun (les moments des KPI) — et pour envoyer à chacun les siens. */
   const [parts, setParts] = useState<Record<string, FollowUpSummary>>({});
   const reload = useCallback(() => {
     if (!list.length) {
@@ -38,6 +40,9 @@ export function useFollowUps(urls: string | readonly string[] | null) {
               marks: Object.assign({}, ...got.map((s) => s.marks)),
               due: got.reduce((n, s) => n + s.due, 0),
               reachable: got.reduce((n, s) => n + s.reachable, 0),
+              people: got.flatMap((s) => s.people ?? []),
+              questions: got.flatMap((s) => s.questions ?? []),
+              suggested: got.flatMap((s) => s.suggested ?? []),
             }
           : null,
       );
@@ -48,7 +53,12 @@ export function useFollowUps(urls: string | readonly string[] | null) {
   return { summary, reload, urls: list, parts };
 }
 
-/** Le bouton : seulement quand quelqu'un a quelque chose à compléter. */
+/**
+ * Le bouton, dès que quelqu'un a répondu : on relance ceux qui ont des
+ * questions nouvelles ou modifiées, tout le monde, ou des noms choisis — et on
+ * peut reposer des questions cochées (une modification d'avant la relance n'a
+ * pas de date : rien ne la signale toute seule).
+ */
 export function FollowUpButton({
   followUps,
   what = 'people',
@@ -60,51 +70,149 @@ export function FollowUpButton({
   /** Le mot du bouton, quand deux relances se côtoient (« Follow up startups »). */
   label?: string;
 }) {
+  const [open, setOpen] = useState(false);
+  const { summary, urls } = followUps;
+  if (!summary || !urls.length || !summary.people?.length) return null;
+  return (
+    <>
+      <button className="btn sm" onClick={() => setOpen(true)} title="Ask people who answered to complete or update questions.">
+        {label}
+        {summary.due > 0 ? ` (${summary.due})` : ''}
+      </button>
+      {open && <FollowUpDialog followUps={followUps} what={what} label={label} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function FollowUpDialog({
+  followUps,
+  what,
+  label,
+  onClose,
+}: {
+  followUps: ReturnType<typeof useFollowUps>;
+  what: string;
+  label: string;
+  onClose: () => void;
+}) {
   const toast = useToast();
-  const [asking, setAsking] = useState(false);
+  const { summary, reload, urls, parts } = followUps;
+  const s = summary!;
+  const [who, setWho] = useState<FollowUpWho>(s.due ? 'pending' : 'all');
+  const [ids, setIds] = useState<Set<string>>(new Set());
+  const [questions, setQuestions] = useState<Set<string>>(new Set(s.suggested));
+  const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
-  const { summary, reload, urls } = followUps;
-  if (!summary || !urls.length || !summary.due) return null;
-  const n = summary.due;
-  const unreachable = n - summary.reachable;
+
+  const toggle = (set: Set<string>, id: string) => {
+    const next = new Set(set);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  };
+  /* Qui recevra un email : une adresse, et quelque chose à demander. */
+  const chosen = s.people.filter((p) => (who === 'pending' ? p.pending > 0 : who === 'all' ? true : ids.has(p.id)));
+  const asks = (p: FollowUpPerson) => p.pending > 0 || (who !== 'pending' && questions.size > 0);
+  const count = chosen.filter((p) => p.reachable && asks(p)).length;
+  const noMail = chosen.filter((p) => !p.reachable && asks(p)).length;
+  const shown = q.trim() ? s.people.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) : s.people;
+
   const send = async () => {
     setBusy(true);
     try {
-      const done = await Promise.all(urls.map((u) => api.post<{ sent: number; skipped: number }>(`${u}/send`)));
-      const r = { sent: done.reduce((n, d) => n + d.sent, 0), skipped: done.reduce((n, d) => n + d.skipped, 0) };
-      toast(r.skipped ? `Sent to ${r.sent} — ${r.skipped} without an email address.` : `Sent to ${r.sent}.`);
+      /* Chaque formulaire reçoit ses personnes et ses questions. */
+      const done = await Promise.all(
+        urls.map((u) => {
+          const part = parts[u] ?? (urls.length === 1 ? s : null);
+          const mine = new Set((part?.people ?? []).map((p) => p.id));
+          const theirs = new Set((part?.questions ?? []).map((x) => x.id));
+          const body = {
+            who,
+            ids: [...ids].filter((id) => mine.has(id)),
+            questions: [...questions].filter((id) => theirs.has(id)),
+          };
+          if (who === 'some' && !body.ids.length) return Promise.resolve({ sent: 0, skipped: 0, nothing: 0 });
+          return api.post<{ sent: number; skipped: number; nothing: number }>(`${u}/send`, body);
+        }),
+      );
+      const sent = done.reduce((n, d) => n + d.sent, 0);
+      const skipped = done.reduce((n, d) => n + d.skipped, 0);
+      toast(skipped ? `Sent to ${sent} · ${skipped} without email` : `Sent to ${sent}`);
       reload();
+      onClose();
     } catch (e) {
       toast((e as Error).message, true);
     } finally {
       setBusy(false);
     }
   };
+
   return (
-    <>
-      <button
-        className="btn sm"
-        disabled={busy}
-        onClick={() => setAsking(true)}
-        title="Questions were added or changed after these answers were sent. Ask them to complete."
-      >
-        {label} ({n})
-      </button>
-      {asking && (
-        <ConfirmDialog
-          title={label}
-          body={
-            <>
-              {summary.reachable} {summary.reachable === 1 ? 'person' : what} will get an email with a personal link to the new or changed questions — only those, added to what they already sent.
-              {unreachable > 0 && ` ${unreachable} without an email address will be left out.`}
-            </>
-          }
-          confirmLabel={`Send to ${summary.reachable}`}
-          onConfirm={() => void send()}
-          onClose={() => setAsking(false)}
-        />
-      )}
-    </>
+    <Modal
+      title={label}
+      onClose={onClose}
+      guard={false}
+      footer={
+        <>
+          <div className="spacer" />
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={busy || count === 0} onClick={() => void send()}>
+            {busy ? 'Sending…' : `Send to ${count}`}
+          </button>
+        </>
+      }
+    >
+      <div className="stack" style={{ gap: 16 }}>
+        <div className="stack" style={{ gap: 6 }}>
+          <div className="eyebrow">Who</div>
+          <label className="check">
+            <input type="radio" name="fu-who" checked={who === 'pending'} disabled={!s.due} onChange={() => setWho('pending')} /> Not updated yet ({s.due})
+          </label>
+          <label className="check">
+            <input type="radio" name="fu-who" checked={who === 'all'} onChange={() => setWho('all')} /> Everyone ({s.people.length})
+          </label>
+          <label className="check">
+            <input type="radio" name="fu-who" checked={who === 'some'} onChange={() => setWho('some')} /> Choose {what}
+          </label>
+          {who === 'some' && (
+            <div className="stack" style={{ gap: 4, marginLeft: 24 }}>
+              {s.people.length > 8 && <SearchBox value={q} onChange={setQ} placeholder="Search" />}
+              <div className="stack" style={{ gap: 2, maxHeight: 220, overflowY: 'auto' }}>
+                {shown.map((p) => (
+                  <label className="check" key={p.id}>
+                    <input type="checkbox" checked={ids.has(p.id)} onChange={() => setIds((x) => toggle(x, p.id))} />
+                    {p.name}
+                    {p.pending > 0 && <span className="badge warn">{p.pending} to update</span>}
+                    {!p.reachable && <span className="faint">no email</span>}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {who !== 'pending' && (
+          <div className="stack" style={{ gap: 6 }}>
+            <div className="eyebrow">Questions</div>
+            <div className="faint" style={{ fontSize: 12.5 }}>Ticked ones are asked again, with their earlier answer filled in.</div>
+            <div className="stack" style={{ gap: 2, maxHeight: 240, overflowY: 'auto' }}>
+              {s.questions.map((x) => (
+                <label className="check" key={x.id}>
+                  <input type="checkbox" checked={questions.has(x.id)} onChange={() => setQuestions((y) => toggle(y, x.id))} />
+                  {x.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="faint" style={{ fontSize: 12.5 }}>
+          Each gets a personal link to these questions only.{noMail > 0 && ` ${noMail} without email left out.`}
+        </div>
+      </div>
+    </Modal>
   );
 }
 

@@ -4,7 +4,7 @@
  * soit vérifié pour le centre comme partout ailleurs. Côté public : la page
  * du lien personnel.
  */
-import { MAX_UPLOAD_BYTES, type FollowUpKind } from '@ceed/shared';
+import { MAX_UPLOAD_BYTES, followUpSendSchema, type FollowUpKind } from '@ceed/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import * as dir from '../db/directory.js';
@@ -43,7 +43,7 @@ export async function followUpRoutes(app: FastifyInstance) {
     app.post(`${url}/send`, async (req) => {
       const scope = scopeOf(req);
       await assertScopeHere(kind, scope);
-      return sendFollowUps(kind, scope, await byName(req));
+      return sendFollowUps(kind, scope, await byName(req), parse(followUpSendSchema, req.body ?? {}));
     });
   };
   const id = (req: FastifyRequest) => (req.params as { id: string }).id;

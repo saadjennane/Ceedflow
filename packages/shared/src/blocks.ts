@@ -506,7 +506,8 @@ export function questionStamp(field: Pick<FormField, 'addedAt' | 'changedAt'> | 
  * Les questions qu'une réponse envoyée n'a pas pu voir telles qu'elles sont :
  * ajoutées après son envoi et restées sans réponse, ou modifiées après son
  * envoi et pas répondues depuis (`answeredAt` : quand la personne a répondu à
- * chaque question par un lien de relance). Toutes, qu'on les voie ou non
+ * chaque question par un lien de relance), ou reposées à la main par l'équipe
+ * (`asked`). Toutes, qu'on les voie ou non
  * aujourd'hui — une nouvelle question peut dépendre d'une autre.
  */
 export function newFieldIdsSince(
@@ -514,12 +515,15 @@ export function newFieldIdsSince(
   answers: Record<string, unknown>,
   submittedAt: string | null | undefined,
   answeredAt: Record<string, string> = {},
+  asked: readonly string[] = [],
 ): string[] {
   if (!submittedAt) return [];
   const sent = Date.parse(submittedAt);
   if (Number.isNaN(sent)) return [];
   return fields
     .filter((f) => {
+      /* Reposée à la main par l'équipe, et pas encore répondue depuis. */
+      if (asked.includes(f.id)) return true;
       if (f.addedAt && Date.parse(f.addedAt) > sent && blankAnswer(answers[f.id])) return true;
       const changed = Date.parse(f.changedAt ?? '') || 0;
       return changed > sent && changed > (Date.parse(answeredAt[f.id] ?? '') || 0);
@@ -537,8 +541,9 @@ export function changedFieldIdsSince(
   answers: Record<string, unknown>,
   submittedAt: string | null | undefined,
   answeredAt: Record<string, string> = {},
+  asked: readonly string[] = [],
 ): string[] {
-  const fresh = new Set(newFieldIdsSince(fields, answers, submittedAt, answeredAt));
+  const fresh = new Set(newFieldIdsSince(fields, answers, submittedAt, answeredAt, asked));
   const sent = Date.parse(submittedAt ?? '');
   return fields.filter((f) => fresh.has(f.id) && !(f.addedAt && Date.parse(f.addedAt) > sent && blankAnswer(answers[f.id]))).map((f) => f.id);
 }
@@ -553,8 +558,9 @@ export function followUpFieldIds(
   answers: Record<string, unknown>,
   submittedAt: string | null | undefined,
   answeredAt: Record<string, string> = {},
+  asked: readonly string[] = [],
 ): string[] {
-  const fresh = new Set(newFieldIdsSince(fields, answers, submittedAt, answeredAt));
+  const fresh = new Set(newFieldIdsSince(fields, answers, submittedAt, answeredAt, asked));
   if (!fresh.size) return [];
   const shown = shownFieldIds(fields, answers);
   return fields.filter((f) => fresh.has(f.id) && shown.has(f.id) && !(f.type === 'consent' && !f.required)).map((f) => f.id);
