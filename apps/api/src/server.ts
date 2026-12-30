@@ -19,6 +19,7 @@ import { builderRoutes } from './routes/builder.js';
 import { directoryRoutes } from './routes/directory.js';
 import { funnelRoutes } from './routes/funnel.js';
 import { programRoutes } from './routes/programs.js';
+import { actionPlanRoutes, memberActionPlanRoutes } from './routes/actionPlan.js';
 import { staffRoutes } from './routes/staff.js';
 import { taskRoutes } from './routes/tasks.js';
 import { oneToOnePublicRoutes, oneToOneRoutes } from './routes/oneToOne.js';
@@ -123,6 +124,8 @@ await app.register(recruitmentRoutes);
 await app.register(recruitmentPublicRoutes);
 await app.register(followUpRoutes);
 await app.register(followUpPublicRoutes);
+await app.register(actionPlanRoutes);
+await app.register(memberActionPlanRoutes);
 
 /* A deployment that owns the schema step sets SKIP_MIGRATE and runs
    `npm run migrate` before starting anything, so the schema settles once while

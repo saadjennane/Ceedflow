@@ -2,6 +2,7 @@ import {
   answerText,
   COHORT_STATUSES,
   COHORT_TONE,
+  type ActionPlan,
   type Candidate,
   type CohortStatus,
   type DirectoryRecord,
@@ -12,7 +13,8 @@ import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useAsync } from '../../lib/useAsync';
 import { Icon } from '../../ui/Icon';
-import { ConfirmDialog, Modal, useToast } from '../../ui/Overlays';
+import { ActionPlanView } from '../../ui/ActionPlan';
+import { ConfirmDialog, Drawer, Modal, useToast } from '../../ui/Overlays';
 import { PeoplePicker } from '../directory/PeoplePicker';
 import { TaskModal } from '../../ui/TaskModal';
 
@@ -48,6 +50,7 @@ export function CohortTable({
   const [shown, setShown] = useState<string[] | null>(null);
   const [withdrawing, setWithdrawing] = useState<Candidate | null>(null);
   const [editingBench, setEditingBench] = useState<'mentors' | 'leads' | null>(null);
+  const [planning, setPlanning] = useState<Candidate | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   /* L'annuaire une fois pour le tableau : la colonne Mentor nomme des fiches,
@@ -247,6 +250,9 @@ export function CohortTable({
 
                   <td style={{ textAlign: 'right' }}>
                     <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                      <button className="btn sm" title={`${member.orgName}’s action plan`} onClick={() => setPlanning(member)}>
+                        <Icon name="layers" size={13} /> Plan
+                      </button>
                       <button
                         className="btn ghost sm"
                         title={`Give a task about ${member.orgName} in this cohort`}
@@ -346,6 +352,8 @@ export function CohortTable({
         />
       )}
 
+      {planning && <PlanDrawer candidate={planning} onClose={() => setPlanning(null)} />}
+
       {editingBench && (
         <MentorBench edition={edition} field={editingBench} onClose={() => setEditingBench(null)} onSaved={onChanged} />
       )}
@@ -439,5 +447,16 @@ function MentorBench({
         help={words.help}
       />
     </Modal>
+  );
+}
+
+/** Le plan d'action d'une startup de la cohorte : objectifs, actions, besoins, actualités. */
+function PlanDrawer({ candidate, onClose }: { candidate: Candidate; onClose: () => void }) {
+  const plan = useAsync(() => api.get<ActionPlan>(`/api/candidates/${candidate.id}/plan`), `plan:${candidate.id}`);
+  return (
+    <Drawer wide title={candidate.orgName} subtitle="Action plan" onClose={onClose} guard={false}>
+      {plan.error && <div className="callout warn">{plan.error}</div>}
+      {plan.data ? <ActionPlanView plan={plan.data} onChange={plan.set} staff fr={false} /> : !plan.error && <p className="faint">Loading…</p>}
+    </Drawer>
   );
 }

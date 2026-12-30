@@ -7,7 +7,7 @@
  * of the programme as it is built, and the history of the startup's way
  * through it, read off what it actually did.
  */
-import { longDate, type MemberAction, type MemberActivity, type Task, type TaskItem } from '@ceed/shared';
+import { longDate, type ActionPlan, type MemberAction, type MemberActivity, type Task, type TaskItem } from '@ceed/shared';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api';
@@ -15,6 +15,7 @@ import { formatDate } from '../../lib/format';
 import { useLang } from '../../lib/lang';
 import { useAsync } from '../../lib/useAsync';
 import { Icon } from '../../ui/Icon';
+import { ActionPlanView } from '../../ui/ActionPlan';
 import { Drawer } from '../../ui/Overlays';
 import { MemberHome, listsOf, type CandidacyState } from './MemberHome';
 import { OwedItems, type Owed } from './OwedItems';
@@ -84,6 +85,11 @@ export function ProgramJourney({
   );
   /* La candidature se relit dans un panneau, comme une liste de pièces. */
   const [reading, setReading] = useState(false);
+  /* Le plan d'action du programme : objectifs, besoins, actualités. */
+  const plan = useAsync(
+    async () => (state && !readOnly ? api.get<ActionPlan>(`/api/me/plan/${state.candidateId}`).catch(() => null) : null),
+    `plan:${state?.candidateId ?? ''}`,
+  );
   /* Une liste de pièces s'ouvre seule, depuis sa ligne : la page du programme
      reste une liste de ce qui est à faire et de ce qui est fait. */
   const [params, setParams] = useSearchParams();
@@ -218,6 +224,20 @@ export function ProgramJourney({
           documents={[{ editionId, programName: p.programName, lists: listsOf(state.owed) }]}
         />
       )}
+
+      {/* Le plan d'action : ouvert quand la startup est dans la cohorte, ou dès qu'il a du contenu. */}
+      {plan.data &&
+        (j?.status === 'Selected' ||
+          plan.data.objectives.length > 0 ||
+          plan.data.needs.length > 0 ||
+          plan.data.news.length > 0) && (
+          <section className="stack" style={{ gap: 10 }} aria-labelledby="pj-plan">
+            <div className="mh-head">
+              <h2 id="pj-plan">{fr ? 'Plan d’action' : 'Action plan'}</h2>
+            </div>
+            <ActionPlanView plan={plan.data} onChange={plan.set} staff={false} fr={fr} />
+          </section>
+        )}
 
       {/* L'historique : ce qui s'est passé, du plus récent au plus ancien. */}
       {j && (

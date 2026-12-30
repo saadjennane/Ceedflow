@@ -2088,3 +2088,15 @@ button.prof-bar:hover { border-color: var(--line-strong); background: var(--wash
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Le plan d'action : le temps écoulé vers l'échéance, les actions, les besoins, les actualités. */
+.plan-bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.plan-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--blue); }
+.plan-bar.warn > span { background: var(--warn); }
+.plan-bar.stop > span { background: var(--stop); }
+.plan-actions, .plan-needs, .plan-news { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.plan-actions li, .plan-needs li, .plan-news li { display: flex; align-items: flex-start; gap: 8px; }
+.plan-needs li, .plan-news li { align-items: center; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.plan-needs li:last-child, .plan-news li:last-child { border-bottom: 0; padding-bottom: 0; }
+.plan-actions input[type='checkbox'] { margin-top: 3px; }
+.plan-actions li.done .plan-action-title { text-decoration: line-through; opacity: 0.6; }
