@@ -47,7 +47,7 @@ export function CohortTable({
   const [picking, setPicking] = useState(false);
   const [shown, setShown] = useState<string[] | null>(null);
   const [withdrawing, setWithdrawing] = useState<Candidate | null>(null);
-  const [editingBench, setEditingBench] = useState(false);
+  const [editingBench, setEditingBench] = useState<'mentors' | 'leads' | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   /* L'annuaire une fois pour le tableau : la colonne Mentor nomme des fiches,
@@ -86,7 +86,11 @@ export function CohortTable({
         <button className="btn sm" onClick={() => setPicking(true)}>
           <Icon name="grid" size={13} /> Columns
         </button>
-        <button className="btn sm" onClick={() => setEditingBench(true)}>
+        <button className="btn sm" onClick={() => setEditingBench('leads')}>
+          <Icon name="users" size={13} /> Cohort leads
+          <span className="num">{(edition.leads ?? []).length}</span>
+        </button>
+        <button className="btn sm" onClick={() => setEditingBench('mentors')}>
           <Icon name="users" size={13} /> Mentors
           <span className="num">{edition.mentors.length}</span>
         </button>
@@ -343,7 +347,7 @@ export function CohortTable({
       )}
 
       {editingBench && (
-        <MentorBench edition={edition} onClose={() => setEditingBench(false)} onSaved={onChanged} />
+        <MentorBench edition={edition} field={editingBench} onClose={() => setEditingBench(null)} onSaved={onChanged} />
       )}
 
       {giving && (
@@ -365,24 +369,46 @@ export function CohortTable({
   );
 }
 
+/** Les personnes d'une édition : son banc de mentors, ou ses chargés de cohorte. */
+const BENCH = {
+  mentors: {
+    title: 'Mentors',
+    subtitle: 'Who this edition can put in front of its startups.',
+    label: 'Mentor bench',
+    help: 'Directory profiles, so a mentor can be given a task and written to.',
+    saved: 'Mentors updated.',
+  },
+  leads: {
+    title: 'Cohort leads',
+    subtitle: 'The CEED team members who follow this cohort.',
+    label: 'Cohort leads',
+    help: 'Startups see their names on their programme page, with a link to email them.',
+    saved: 'Cohort leads updated.',
+  },
+} as const;
+
 function MentorBench({
   edition,
+  field,
   onClose,
   onSaved,
 }: {
   edition: EditionDetail;
+  field: 'mentors' | 'leads';
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [mentors, setMentors] = useState(edition.mentors);
+  const initial = edition[field] ?? [];
+  const [mentors, setMentors] = useState(initial);
   const [saving, setSaving] = useState(false);
   const toast = useToast();
+  const words = BENCH[field];
 
   return (
     <Modal
-      dirty={JSON.stringify(mentors) !== JSON.stringify(edition.mentors)}
-      title="Mentors"
-      subtitle="Who this edition can put in front of its startups."
+      dirty={JSON.stringify(mentors) !== JSON.stringify(initial)}
+      title={words.title}
+      subtitle={words.subtitle}
       onClose={onClose}
       footer={
         <>
@@ -394,11 +420,11 @@ function MentorBench({
             disabled={saving}
             onClick={async () => {
               setSaving(true);
-              await api.patch(`/api/editions/${edition.id}`, { mentors });
+              await api.patch(`/api/editions/${edition.id}`, { [field]: mentors });
               setSaving(false);
               onSaved();
               onClose();
-              toast('Mentors updated.');
+              toast(words.saved);
             }}
           >
             {saving ? 'Saving…' : 'Save'}
@@ -407,10 +433,10 @@ function MentorBench({
       }
     >
       <PeoplePicker
-        label="Mentor bench"
+        label={words.label}
         value={mentors}
         onChange={setMentors}
-        help="Directory profiles, so a mentor can be given a task and written to."
+        help={words.help}
       />
     </Modal>
   );

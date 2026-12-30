@@ -86,6 +86,8 @@ export const editionSchema = z.object({
   city: z.string().default(''),
   /** Les fiches des mentors sur lesquels cette édition peut compter. */
   mentors: z.array(z.string()).default([]),
+  /** Les chargés de cohorte : les fiches de l'équipe qui suivent cette édition. */
+  leads: z.array(z.string()).default([]),
   position: z.number().int().default(0),
   createdAt: z.string(),
 });
@@ -227,6 +229,7 @@ export const updateEditionInput = z.object({
   name: z.string().min(1).optional(),
   status: z.enum(EDITION_STATUSES).optional(),
   mentors: z.array(z.string()).optional(),
+  leads: z.array(z.string()).optional(),
   startsOn: z.string().nullable().optional(),
   endsOn: z.string().nullable().optional(),
   city: z.string().optional(),

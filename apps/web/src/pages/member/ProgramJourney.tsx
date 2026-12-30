@@ -33,6 +33,8 @@ export interface Journey {
   }[];
   /** Sa candidature, question par question. */
   application: { label: string; value: unknown; type: string }[];
+  /** Les chargés de cohorte, à qui écrire. */
+  leads?: { name: string; email: string }[];
 }
 
 /** Le bouton d'un envoi qu'on peut encore changer. */
@@ -144,6 +146,21 @@ export function ProgramJourney({
                 : ''}
               {j.next ? ` · ${fr ? 'Ensuite' : 'Next'} : ${j.next}` : ''}
             </span>
+          </div>
+        )}
+
+        {/* Qui suit la cohorte : à qui écrire pour une question sur le programme. */}
+        {j?.leads && j.leads.length > 0 && (
+          <div className="row wrap" style={{ gap: 6, fontSize: 12.5 }}>
+            <span className="faint">
+              {fr ? (j.leads.length > 1 ? 'Chargés de cohorte' : 'Chargé·e de cohorte') : j.leads.length > 1 ? 'Cohort leads' : 'Cohort lead'} :
+            </span>
+            {j.leads.map((l, i) => (
+              <span key={l.email || l.name}>
+                {l.email ? <a href={`mailto:${l.email}`}>{l.name}</a> : l.name}
+                {i < j.leads!.length - 1 ? ',' : ''}
+              </span>
+            ))}
           </div>
         )}
       </section>

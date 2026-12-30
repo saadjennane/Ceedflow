@@ -48,6 +48,13 @@ describe('a startup’s journey through a programme', { skip: skipWithoutServer 
     assert.deepEqual(j.application.map((a) => [a.label, a.value]), [['Votre projet', 'Une plateforme']], 'its answers, to read again — blanks left out');
     assert.equal(await journeyFor(stranger.id, c.id), null, 'not somebody else’s');
 
+    assert.deepEqual(j.leads, [], 'no cohort lead yet');
+    const lead = await dir.createRecord({ kind: 'person', name: `Meriem ${mark}`, emails: [`meriem.${mark}@example.org`], origin: 'manual' });
+    const edited = await repo.updateEdition(edition.id, { leads: [lead.id] });
+    assert.deepEqual(edited!.leads, [lead.id], 'the edition keeps its cohort leads');
+    j = (await journeyFor(founder.id, c.id))!;
+    assert.deepEqual(j.leads, [{ name: `Meriem ${mark}`, email: `meriem.${mark}@example.org` }], 'the startup sees who follows its cohort');
+
     // Retenue, mais pas encore annoncée : elle avance, l'histoire n'en dit rien encore.
     await repo.setOutcome(pick.id, c.id, 'pass', true);
     j = (await journeyFor(founder.id, c.id))!;

@@ -37,7 +37,7 @@ const PROGRAM_COLS = `id, name, code, type, summary, partner, colour, statuses, 
   center_id as "centerId", visibility,
   created_at::text as "createdAt"`;
 const EDITION_COLS = `id, program_id as "programId", name, status, starts_on::text as "startsOn",
-  ends_on::text as "endsOn", city, mentors, position, created_at::text as "createdAt"`;
+  ends_on::text as "endsOn", city, mentors, leads, position, created_at::text as "createdAt"`;
 const TRACK_COLS = `id, edition_id as "editionId", name, is_default as "isDefault", position`;
 const PHASE_COLS = `id, track_id as "trackId", name, starts_on::text as "startsOn",
   ends_on::text as "endsOn", position`;
@@ -465,10 +465,10 @@ async function copyStructure(fromEditionId: string, toEditionId: string, options
 
   for (const [oldId, copy] of copies) await copyBlockDays(oldId, copy, options);
 
-  /* The edition's mentors are real people: a test copy leaves them out. */
+  /* The edition's mentors and leads are real people: a test copy leaves them out. */
   if (!options.forTest) {
     await conn.query(
-      'update editions set mentors = (select mentors from editions where id = $2) where id = $1',
+      'update editions set mentors = (select mentors from editions where id = $2), leads = (select leads from editions where id = $2) where id = $1',
       [toEditionId, fromEditionId],
     );
   }
@@ -523,6 +523,9 @@ export async function createEdition(programId: string, input: Parameters<typeof 
 export async function updateEdition(id: string, patch: Record<string, unknown>): Promise<Edition | null> {
   if (patch.mentors !== undefined) {
     await (await db()).query('update editions set mentors = $2 where id = $1', [id, patch.mentors]);
+  }
+  if (patch.leads !== undefined) {
+    await (await db()).query('update editions set leads = $2 where id = $1', [id, patch.leads]);
   }
   await patchRow('editions', id, patch, {
     name: 'name',

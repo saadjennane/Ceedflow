@@ -57,6 +57,8 @@ export interface Journey {
   history: JourneyEvent[];
   /** La candidature telle qu'elle a été envoyée, question par question. */
   application: { label: string; value: unknown; type: string }[];
+  /** Les chargés de cohorte de l'édition, pour savoir à qui écrire. */
+  leads: { name: string; email: string }[];
 }
 
 /** La phase où se trouve une candidature : la dernière dont une brique la prend. */
@@ -273,6 +275,13 @@ export async function journeyOf(candidate: Candidate, opts: { groupDeliverables?
         .filter((f) => shown.has(f.id) && !blank(candidate.answers[f.id]))
         .map((f) => ({ label: f.label, value: candidate.answers[f.id], type: f.type }))
     : [];
+  const leads = await all<{ name: string; email: string }>(
+    `select r.name, r.email from editions e
+       join records r on r.id in (select jsonb_array_elements_text(e.leads))
+      where e.id = $1 and r.deleted_at is null
+      order by r.name`,
+    [candidate.editionId],
+  );
   return {
     editionId: candidate.editionId,
     candidateId: candidate.id,
@@ -286,5 +295,6 @@ export async function journeyOf(candidate: Candidate, opts: { groupDeliverables?
     next: phases.find((p) => p.state === 'upcoming')?.name ?? null,
     history,
     application,
+    leads: leads.map((l) => ({ name: l.name, email: l.email })),
   };
 }
