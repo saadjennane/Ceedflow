@@ -106,6 +106,11 @@ function FollowUpDialog({
   const questions = which === 'all' ? new Set(s.questions.map((x) => x.id)) : which === 'some' ? picked : new Set<string>();
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
+  /* « See » : qui n'a pas encore mis à jour, et quelles questions sont nouvelles. */
+  const [seeWho, setSeeWho] = useState(false);
+  const [seeNew, setSeeNew] = useState(false);
+  /* L'email tel qu'il partira, pour le premier destinataire. */
+  const [preview, setPreview] = useState<{ count: number; to: string | null; subject: string; body: string } | null>(null);
 
   const toggle = (set: Set<string>, id: string) => {
     const next = new Set(set);
@@ -119,6 +124,40 @@ function FollowUpDialog({
   const count = chosen.filter((p) => p.reachable && asks(p)).length;
   const noMail = chosen.filter((p) => !p.reachable && asks(p)).length;
   const shown = q.trim() ? s.people.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())) : s.people;
+  const labelOf = new Map(s.questions.map((x) => [x.id, x.label]));
+  const due = s.people.filter((p) => p.pending > 0);
+
+  /* Ce que chaque formulaire reçoit : ses personnes et ses questions. */
+  const bodyFor = (u: string) => {
+    const part = parts[u] ?? (urls.length === 1 ? s : null);
+    const mine = new Set((part?.people ?? []).map((p) => p.id));
+    const theirs = new Set((part?.questions ?? []).map((x) => x.id));
+    return {
+      who,
+      ids: [...ids].filter((id) => mine.has(id)),
+      questions: [...questions].filter((id) => theirs.has(id)),
+    };
+  };
+  const previewKey = JSON.stringify([who, [...ids].sort(), [...questions].sort()]);
+  useEffect(() => {
+    let live = true;
+    const u = urls.find((x) => who !== 'some' || bodyFor(x).ids.length > 0);
+    if (!u) {
+      setPreview(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      api
+        .post<{ count: number; to: string | null; subject: string; body: string }>(`${u}/preview`, bodyFor(u))
+        .then((p) => live && setPreview(p))
+        .catch(() => live && setPreview(null));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey]);
 
   const send = async () => {
     setBusy(true);
@@ -126,14 +165,7 @@ function FollowUpDialog({
       /* Chaque formulaire reçoit ses personnes et ses questions. */
       const done = await Promise.all(
         urls.map((u) => {
-          const part = parts[u] ?? (urls.length === 1 ? s : null);
-          const mine = new Set((part?.people ?? []).map((p) => p.id));
-          const theirs = new Set((part?.questions ?? []).map((x) => x.id));
-          const body = {
-            who,
-            ids: [...ids].filter((id) => mine.has(id)),
-            questions: [...questions].filter((id) => theirs.has(id)),
-          };
+          const body = bodyFor(u);
           if (who === 'some' && !body.ids.length) return Promise.resolve({ sent: 0, skipped: 0, nothing: 0 });
           return api.post<{ sent: number; skipped: number; nothing: number }>(`${u}/send`, body);
         }),
@@ -170,9 +202,26 @@ function FollowUpDialog({
       <div className="stack" style={{ gap: 16 }}>
         <div className="stack" style={{ gap: 6 }}>
           <div className="eyebrow">Who</div>
-          <label className="check">
-            <input type="radio" name="fu-who" checked={who === 'pending'} disabled={!s.due} onChange={() => setWho('pending')} /> Not updated yet ({s.due})
-          </label>
+          <div className="row" style={{ gap: 8 }}>
+            <label className="check" style={{ flex: 1 }}>
+              <input type="radio" name="fu-who" checked={who === 'pending'} disabled={!s.due} onChange={() => setWho('pending')} /> Not updated yet ({s.due})
+            </label>
+            {due.length > 0 && (
+              <button type="button" className="btn sm ghost" onClick={() => setSeeWho((x) => !x)} aria-expanded={seeWho}>
+                {seeWho ? 'Hide' : 'See'}
+              </button>
+            )}
+          </div>
+          {seeWho && (
+            <ul className="stack faint" style={{ gap: 2, margin: '0 0 0 24px', padding: 0, listStyle: 'none', fontSize: 12.5, maxHeight: 200, overflowY: 'auto' }}>
+              {due.map((p) => (
+                <li key={p.id}>
+                  {p.name} — {(p.pendingIds ?? []).map((id) => labelOf.get(id) ?? id).join(', ') || `${p.pending} to update`}
+                  {!p.reachable && ' · no email'}
+                </li>
+              ))}
+            </ul>
+          )}
           <label className="check">
             <input type="radio" name="fu-who" checked={who === 'all'} onChange={() => setWho('all')} /> Everyone ({s.people.length})
           </label>
@@ -188,6 +237,7 @@ function FollowUpDialog({
                     <input type="checkbox" checked={ids.has(p.id)} onChange={() => setIds((x) => toggle(x, p.id))} />
                     {p.name}
                     {p.pending > 0 && <span className="badge warn">{p.pending} to update</span>}
+                    {p.manual && <span className="badge">added by hand</span>}
                     {!p.reachable && <span className="faint">no email</span>}
                   </label>
                 ))}
@@ -198,9 +248,23 @@ function FollowUpDialog({
 
         <div className="stack" style={{ gap: 6 }}>
           <div className="eyebrow">Questions</div>
-          <label className="check">
-            <input type="radio" name="fu-which" checked={which === 'new'} onChange={() => setWhich('new')} /> New questions
-          </label>
+          <div className="row" style={{ gap: 8 }}>
+            <label className="check" style={{ flex: 1 }}>
+              <input type="radio" name="fu-which" checked={which === 'new'} onChange={() => setWhich('new')} /> New questions ({s.suggested.length})
+            </label>
+            {s.suggested.length > 0 && (
+              <button type="button" className="btn sm ghost" onClick={() => setSeeNew((x) => !x)} aria-expanded={seeNew}>
+                {seeNew ? 'Hide' : 'See'}
+              </button>
+            )}
+          </div>
+          {seeNew && (
+            <ul className="stack faint" style={{ gap: 2, margin: '0 0 0 24px', padding: 0, listStyle: 'none', fontSize: 12.5 }}>
+              {s.suggested.map((id) => (
+                <li key={id}>{labelOf.get(id) ?? id}</li>
+              ))}
+            </ul>
+          )}
           <label className="check">
             <input type="radio" name="fu-which" checked={which === 'all'} onChange={() => setWhich('all')} /> All questions ({s.questions.length})
           </label>
@@ -216,6 +280,19 @@ function FollowUpDialog({
                 </label>
               ))}
             </div>
+          )}
+        </div>
+
+        <div className="stack" style={{ gap: 6 }}>
+          <div className="eyebrow">Email</div>
+          {preview ? (
+            <div className="card card-pad stack" style={{ gap: 6, fontSize: 13 }}>
+              {preview.to && <span className="faint" style={{ fontSize: 12 }}>Example for {preview.to}</span>}
+              <strong>{preview.subject}</strong>
+              <div style={{ whiteSpace: 'pre-wrap' }}>{preview.body}</div>
+            </div>
+          ) : (
+            <span className="faint" style={{ fontSize: 12.5 }}>Nobody to write to with this choice.</span>
           )}
         </div>
 

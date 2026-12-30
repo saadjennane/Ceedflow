@@ -16,6 +16,7 @@ import {
   followUpPage,
   followUpSummary,
   followUpUploader,
+  previewFollowUp,
   sendFollowUps,
 } from '../services/followUps.js';
 import { uploadType } from '../services/uploads.js';
@@ -44,6 +45,12 @@ export async function followUpRoutes(app: FastifyInstance) {
       const scope = scopeOf(req);
       await assertScopeHere(kind, scope);
       return sendFollowUps(kind, scope, await byName(req), parse(followUpSendSchema, req.body ?? {}));
+    });
+    /* L'email tel qu'il partira, avant de l'envoyer. */
+    app.post(`${url}/preview`, async (req) => {
+      const scope = scopeOf(req);
+      await assertScopeHere(kind, scope);
+      return previewFollowUp(kind, scope, parse(followUpSendSchema, req.body ?? {}));
     });
   };
   const id = (req: FastifyRequest) => (req.params as { id: string }).id;

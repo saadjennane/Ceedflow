@@ -271,6 +271,29 @@ describe('follow-ups', { skip: skipWithoutServer }, () => {
     assert.equal(after.due, 0);
     assert.ok(Object.values(after.marks)[0]!.completedAt);
   });
+
+  it('shows the email before it goes, and can write to someone added by hand', async () => {
+    const added = (await staff('POST', `/api/recruitment/jobs/${jobId}/applicants`, { firstName: 'Omar', lastName: 'Bennani', email: `omar.${mark}@example.test` })).json() as { id: string };
+    assert.ok(added.id, 'added by hand');
+    const s = await summary();
+    const omar = s.people.find((p) => p.id === added.id);
+    assert.ok(omar, 'a candidate added by hand is on the list');
+    assert.equal(omar!.manual, true);
+    assert.equal(s.people.find((p) => p.id !== added.id)!.manual, false);
+
+    const preview = (await staff('POST', `/api/recruitment/jobs/${jobId}/follow-ups/preview`, { who: 'some', ids: [added.id], questions: ['why'] })).json() as {
+      count: number; to: string; subject: string; body: string;
+    };
+    assert.equal(preview.count, 1);
+    assert.equal(preview.to, 'Omar Bennani');
+    assert.match(preview.body, /^Bonjour Omar,/);
+    assert.match(preview.body, /\/follow-up\//);
+    const none = await all('select 1 from follow_ups where target_id = $1', [added.id]);
+    assert.equal(none.length, 0, 'a preview sends nothing');
+
+    const res = await staff('POST', `/api/recruitment/jobs/${jobId}/follow-ups/send`, { who: 'some', ids: [added.id], questions: ['why'] });
+    assert.deepEqual(res.json(), { sent: 1, skipped: 0, nothing: 0 });
+  });
 });
 
 describe('follow-ups on an application form', { skip: skipWithoutServer }, () => {

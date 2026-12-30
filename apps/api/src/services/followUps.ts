@@ -69,6 +69,8 @@ interface Target {
   candidateId: string | null;
   orgId: string | null;
   blockId: string | null;
+  /** Ajouté à la main par l'équipe, sans passer par le formulaire. */
+  manual?: boolean;
 }
 
 /** Un formulaire et ses réponses. */
@@ -136,18 +138,32 @@ const ADAPTERS: Record<FollowUpKind, Adapter> = {
     async form(blockId) {
       const { block, editionId, programme } = await blockOf(blockId, 'application');
       const config = block.config as ApplicationConfig;
-      const candidates = (await repo.listCandidates(editionId)).filter((c) => c.originBlockId === blockId);
+      /* Une candidature ajoutée à la main sans formulaire d'origine revient au premier formulaire de l'édition. */
+      const first = (await all<{ id: string }>(
+        `select b.id from blocks b join phases ph on ph.id = b.phase_id join tracks t on t.id = ph.track_id
+          where t.edition_id = $1 and b.type = 'application'
+          order by t.position, ph.position, b.position limit 1`,
+        [editionId],
+      ))[0]?.id;
+      const candidates = (await repo.listCandidates(editionId)).filter(
+        (c) => c.originBlockId === blockId || (!c.originBlockId && first === blockId),
+      );
       /* Envoyée au plus tard quand elle est entrée dans la base : une candidature importée avec sa date d'origine
          ne se voit pas réclamer les questions qui existaient déjà à son arrivée. */
       const arrived = new Map(
-        (await all<{ id: string; at: string }>('select id, greatest(submitted_at, created_at)::text as at from candidates where origin_block_id = $1', [blockId])).map((r) => [r.id, r.at]),
+        (await all<{ id: string; at: string }>(
+          'select id, greatest(submitted_at, created_at)::text as at from candidates where id = any($1::text[])',
+          [candidates.map((c) => c.id)],
+        )).map((r) => [r.id, r.at]),
       );
       return {
         title: block.name,
         from: programme,
         fields: config.fields,
         langs: config,
-        targets: candidates.map((c) => candidateTarget(c, { submittedAt: arrived.get(c.id) ?? c.submittedAt, answers: c.answers ?? {}, blockId })),
+        targets: candidates.map((c) =>
+          candidateTarget(c, { submittedAt: arrived.get(c.id) ?? c.submittedAt, answers: c.answers ?? {}, blockId, manual: !c.originBlockId }),
+        ),
       };
     },
     async save(blockId, target, merged, added, fields, followUpId) {
@@ -174,9 +190,10 @@ const ADAPTERS: Record<FollowUpKind, Adapter> = {
       const centerId = (await one<{ c: string }>('select center_id as c from hr_jobs where id = $1', [jobId]))?.c;
       if (!centerId) throw new HttpError(404, 'This role no longer exists.');
       const job = await getJob(centerId, jobId);
-      const rows = await all<{ id: string; firstName: string; lastName: string; email: string; answers: Record<string, unknown>; createdAt: string }>(
-        `select id, first_name as "firstName", last_name as "lastName", email, answers, created_at::text as "createdAt"
-           from hr_applicants where job_id = $1 and source = 'form'`,
+      /* Les candidats ajoutés à la main aussi : on peut leur demander de remplir le formulaire. */
+      const rows = await all<{ id: string; firstName: string; lastName: string; email: string; answers: Record<string, unknown>; createdAt: string; source: string }>(
+        `select id, first_name as "firstName", last_name as "lastName", email, answers, created_at::text as "createdAt", source
+           from hr_applicants where job_id = $1`,
         [jobId],
       );
       return {
@@ -188,7 +205,7 @@ const ADAPTERS: Record<FollowUpKind, Adapter> = {
           const name = `${r.firstName} ${r.lastName}`.trim();
           return {
             id: r.id, submittedAt: r.createdAt, answers: r.answers ?? {}, email: r.email, name, firstName: firstNameOf(name, r.firstName),
-            recordId: null, candidateId: null, orgId: null, blockId: null,
+            recordId: null, candidateId: null, orgId: null, blockId: null, manual: r.source !== 'form',
           };
         }),
       };
@@ -494,7 +511,10 @@ export async function followUpSummary(kind: FollowUpKind, scopeId: string): Prom
     reachable: form.targets.filter((t) => marks[t.id]?.pending && t.email.trim()).length,
     people: form.targets
       .filter((t) => t.submittedAt)
-      .map((t) => ({ id: t.id, name: t.name || t.email, reachable: Boolean(t.email.trim()), pending: marks[t.id]?.pending ?? 0 }))
+      .map((t) => ({
+        id: t.id, name: t.name || t.email, reachable: Boolean(t.email.trim()), pending: marks[t.id]?.pending ?? 0, manual: Boolean(t.manual),
+        pendingIds: marks[t.id]?.pending ? followUpFieldIds(form.fields, t.answers, t.submittedAt, answered.get(t.id), asked.get(t.id) ?? []) : [],
+      }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     questions: form.fields.filter((f) => f.type !== 'consent' || f.required).map((f) => ({ id: f.id, label: f.label })),
     suggested: form.fields.filter((f) => suggested.has(f.id)).map((f) => f.id),
@@ -515,20 +535,15 @@ Le reste de votre réponse est déjà enregistré. Merci !`;
  * questions cochées sont reposées en plus de celles qui sont nouvelles ou
  * modifiées pour chacun ; quelqu'un à qui rien ne serait demandé ne reçoit rien.
  */
-export async function sendFollowUps(
-  kind: FollowUpKind,
-  scopeId: string,
-  byName: string,
-  choice: Partial<FollowUpSend> = {},
-): Promise<{ sent: number; skipped: number; nothing: number }> {
+/** Qui recevra quoi : la même règle pour l'aperçu de l'email et pour l'envoi. */
+async function planFollowUps(kind: FollowUpKind, scopeId: string, choice: Partial<FollowUpSend>) {
   const form = await ADAPTERS[kind].form(scopeId);
-  const origin = await publicOrigin();
   const { answered, asked } = await stateOf(kind, scopeId);
   const who = choice.who ?? 'pending';
   const picked = new Set(choice.ids ?? []);
   /* Les questions reposées : seulement celles du formulaire. */
   const again = form.fields.filter((f) => (choice.questions ?? []).includes(f.id)).map((f) => f.id);
-  let sent = 0;
+  const letters: { target: Target; pending: string[]; nombre: string }[] = [];
   let skipped = 0;
   let nothing = 0;
   for (const t of form.targets) {
@@ -540,11 +555,50 @@ export async function sendFollowUps(
       if (who !== 'pending') nothing += 1;
       continue;
     }
-    const to = t.email.trim();
-    if (!to) {
+    if (!t.email.trim()) {
       skipped += 1;
       continue;
     }
+    const nombre = whatChanged(pending, new Set(changedFieldIdsSince(form.fields, t.answers, t.submittedAt, answered.get(t.id), [...before, ...again])));
+    letters.push({ target: t, pending, nombre });
+  }
+  return { form, again, letters, skipped, nothing };
+}
+
+/** L'email tel qu'il partira, pour le premier destinataire — et combien le recevront. */
+export async function previewFollowUp(
+  kind: FollowUpKind,
+  scopeId: string,
+  choice: Partial<FollowUpSend> = {},
+): Promise<{ count: number; to: string | null; subject: string; body: string }> {
+  const { form, letters } = await planFollowUps(kind, scopeId, choice);
+  const first = letters[0];
+  const values = {
+    prenom: first ? first.target.firstName || first.target.name : '{{prenom}}',
+    programme: form.from,
+    formulaire: form.title,
+    nombre: first?.nombre ?? '{{nombre}}',
+    lien: `${await publicOrigin()}/follow-up/…`,
+  };
+  return {
+    count: letters.length,
+    to: first ? first.target.name || first.target.email : null,
+    subject: fillTemplate(FOLLOW_UP_SUBJECT, values),
+    body: fillTemplate(FOLLOW_UP_BODY, values),
+  };
+}
+
+export async function sendFollowUps(
+  kind: FollowUpKind,
+  scopeId: string,
+  byName: string,
+  choice: Partial<FollowUpSend> = {},
+): Promise<{ sent: number; skipped: number; nothing: number }> {
+  const { form, again, letters, skipped, nothing } = await planFollowUps(kind, scopeId, choice);
+  const origin = await publicOrigin();
+  let sent = 0;
+  for (const { target: t, nombre } of letters) {
+    const to = t.email.trim();
     const id = newId('fu', 12);
     const key = token();
     await all(
@@ -555,7 +609,7 @@ export async function sendFollowUps(
       prenom: t.firstName || t.name,
       programme: form.from,
       formulaire: form.title,
-      nombre: whatChanged(pending, new Set(changedFieldIdsSince(form.fields, t.answers, t.submittedAt, answered.get(t.id), [...before, ...again]))),
+      nombre,
       lien: `${origin}/follow-up/${key}`,
     };
     await post({

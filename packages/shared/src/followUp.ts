@@ -29,6 +29,10 @@ export interface FollowUpPerson {
   reachable: boolean;
   /** Ses questions nouvelles ou modifiées encore à remplir. */
   pending: number;
+  /** Lesquelles. */
+  pendingIds?: string[];
+  /** Ajouté à la main par l'équipe, sans avoir rempli le formulaire. */
+  manual?: boolean;
 }
 
 export interface FollowUpSummary {
