@@ -221,11 +221,13 @@ const ADAPTERS: Record<FollowUpKind, Adapter> = {
   expert: {
     async form(centerId) {
       const { form } = await expertSettings(centerId);
-      const rows = await all<{ id: string; firstName: string; lastName: string; email: string; recordId: string | null; recordName: string | null; recordEmail: string | null; answers: Record<string, unknown>; submittedAt: string }>(
+      /* Les experts ajoutés à la main aussi, depuis leur ajout : on peut leur demander de remplir le formulaire. */
+      const rows = await all<{ id: string; firstName: string; lastName: string; email: string; recordId: string | null; recordName: string | null; recordEmail: string | null; answers: Record<string, unknown>; submittedAt: string; source: string }>(
         `select e.id, e.first_name as "firstName", e.last_name as "lastName", e.email, e.record_id as "recordId",
-                r.name as "recordName", r.email as "recordEmail", e.answers, e.submitted_at::text as "submittedAt"
+                r.name as "recordName", r.email as "recordEmail", e.answers,
+                coalesce(e.submitted_at, e.created_at)::text as "submittedAt", e.source
            from experts e left join records r on r.id = e.record_id
-          where e.center_id = $1 and e.source = 'form' and e.submitted_at is not null and e.status <> 'rejected'`,
+          where e.center_id = $1 and (e.source <> 'form' or e.submitted_at is not null) and e.status <> 'rejected'`,
         [centerId],
       );
       return {
@@ -238,6 +240,7 @@ const ADAPTERS: Record<FollowUpKind, Adapter> = {
           return {
             id: r.id, submittedAt: r.submittedAt, answers: r.answers ?? {}, email: r.email || r.recordEmail || '', name,
             firstName: firstNameOf(name, r.firstName), recordId: r.recordId, candidateId: null, orgId: null, blockId: null,
+            manual: r.source !== 'form',
           };
         }),
       };
